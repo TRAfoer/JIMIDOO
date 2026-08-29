@@ -29,6 +29,12 @@ int main(void)
     assert(catSelectorChoice(&state.enemy_selector) == CAT_CHOICE_RANDOM);
     debugSceneApplyTouch(&state, 20, 20);
     assert(state.row == DEBUG_ROW_CRISIS && state.crisis == 1u);
+    state.row = DEBUG_ROW_PLAYER;
+    debugSceneApplyTouch(&state, 67, 60);
+    assert(catSelectorChoice(&state.player_selector) == CAT_CHOICE_ORANGE);
+    debugSceneApplyTouch(&state, 188, 60);
+    assert(catSelectorChoice(&state.player_selector) == CAT_CHOICE_TABBY);
+    state.row = DEBUG_ROW_CRISIS;
     debugSceneApplyCommand(&state, DEBUG_COMMAND_PLUS_10);
     assert(state.crisis == 11u);
     debugSceneApplyCommand(&state, DEBUG_COMMAND_MINUS_10);

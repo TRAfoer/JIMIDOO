@@ -6,6 +6,7 @@
 #include "ai.h"
 #include "audio_service.h"
 #include "choice_selector_view.h"
+#include "fighter_config.h"
 #include "font_layout.h"
 #include "graphics_service.h"
 #include "localization.h"
@@ -14,6 +15,27 @@ static const char *choiceLabel(CatChoice choice)
 {
     return choice == CAT_CHOICE_RANDOM ? textGet(TEXT_CHOICE_RANDOM) :
            textGet(TEXT_CAT_NAME((CatId)choice));
+}
+
+static void drawStats(int x, CatId cat, uint8_t crisis, bool enemy)
+{
+    FighterSpec spec = enemy ? fighterSpecForCatAtCrisis(cat, crisis) :
+                               fighterSpecForCat(cat);
+    char line[96];
+    snprintf(line, sizeof(line), "%s %d %s %d", textGet(TEXT_STATUS_HP),
+             spec.max_hp, textGet(TEXT_STATUS_ATTACK), spec.attack);
+    graphicsTextDrawTop(x, 140, FONT_SCALE_HALF, RGB15(31,29,23), line);
+    snprintf(line, sizeof(line), "%s %d %s %d",
+             textGet(TEXT_STATUS_RAGE_GAIN), spec.rage_per_tick,
+             textGet(TEXT_STATUS_HEAL_RATE), spec.heal_per_tick);
+    graphicsTextDrawTop(x, 156, FONT_SCALE_HALF, RGB15(31,29,23), line);
+    snprintf(line, sizeof(line), "%s %d %s %u.%u%s",
+             textGet(TEXT_STATUS_RAGE_CAP), spec.rage_cap,
+             textGet(TEXT_STATUS_COOLDOWN),
+             (unsigned int)spec.action_cd_frames / 60u,
+             ((unsigned int)spec.action_cd_frames % 60u) / 6u,
+             textGet(TEXT_UNIT_SECONDS_SHORT));
+    graphicsTextDrawTop(x, 172, FONT_SCALE_HALF, RGB15(31,29,23), line);
 }
 
 bool debugScenePrepare(const DebugSceneState *state)
@@ -64,12 +86,18 @@ void debugSceneDraw(const DebugSceneState *state, bool redraw_subscreen)
     graphicsFrameBegin();
     graphicsTopFillGradient(RGB15(6,8,11),RGB15(2,3,5),RGB15(7,8,9),RGB15(11,12,13));
     graphicsTextDrawTop(78,5,FONT_SCALE_HALF,RGB15(31,22,5),textGet(TEXT_DEBUG_TITLE));
-    if (player != CAT_CHOICE_RANDOM) catTextureDraw((CatId)player,CAT_ACTION_IDLE,0,36,false);
+    if (player != CAT_CHOICE_RANDOM) {
+        catTextureDraw((CatId)player,CAT_ACTION_IDLE,0,18,false);
+        drawStats(2, (CatId)player, state->crisis, false);
+    }
     else graphicsTextDrawTop(56,90,FONT_SCALE_ONE,RGB15(31,22,5),"?");
-    if (enemy != CAT_CHOICE_RANDOM) catTextureDraw((CatId)enemy,CAT_ACTION_IDLE,128,36,true);
+    if (enemy != CAT_CHOICE_RANDOM) {
+        catTextureDraw((CatId)enemy,CAT_ACTION_IDLE,128,18,true);
+        drawStats(130, (CatId)enemy, state->crisis, true);
+    }
     else graphicsTextDrawTop(184,90,FONT_SCALE_ONE,RGB15(31,22,5),"?");
     snprintf(cap,sizeof(cap),"%u%%",(unsigned int)aiActionProbabilityCap(state->crisis));
-    graphicsTextDrawTop(94,174,FONT_SCALE_HALF,RGB15(31,29,23),cap);
+    graphicsTextDrawTop(94,184,FONT_SCALE_HALF,RGB15(31,29,23),cap);
     graphicsFrameEnd();
 }
 

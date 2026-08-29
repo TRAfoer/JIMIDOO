@@ -78,6 +78,7 @@ const char *const text_table_en[TEXT_COUNT] = {
     [TEXT_STATUS_RAGE_GAIN] = "Rage Gain",
     [TEXT_STATUS_HEAL_RATE] = "Healing",
     [TEXT_STATUS_RAGE_CAP] = "Rage Cap",
+    [TEXT_UNIT_SECONDS_SHORT] = "s",
 
     [TEXT_RULES_TITLE] = "Battle Rules",
     [TEXT_RULES_SCRATCH] = "Scratch deals damage",

@@ -19,6 +19,9 @@ typedef enum PrebattleSceneResult {
 
 PrebattleCommand prebattleCommandForKeys(uint32_t keys_down);
 PrebattleCommand prebattleTouchCommandAt(int x, int y);
+bool prebattleScenePrepare(const CatSelectionSession *session);
+void prebattleSceneDraw(const CatSelectionSession *session, uint8_t crisis,
+                        bool redraw_subscreen);
 PrebattleSceneResult prebattleSceneRun(const CatSelectionSession *session,
                                        uint8_t crisis);
 

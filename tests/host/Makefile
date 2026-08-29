@@ -13,7 +13,7 @@ endif
 
 MSVC_SETUP = $(if $(filter __PATH__,$(VCVARS)),,call "$(VCVARS)" >nul && )
 
-TESTS := test_config.exe test_fighter_config.exe test_choice_selector.exe test_choice_selector_view.exe test_cat_selection.exe test_cat_select_scene.exe test_prebattle_scene.exe test_localization.exe test_audio_service.exe test_music_stream.exe test_texture_ids.exe test_texture_cache.exe test_battle_background.exe test_font_layout.exe test_scene_init.exe test_title_scene_draw.exe test_debug_scene.exe test_debug_scene_draw.exe test_battle.exe test_ai.exe test_ai_policy.exe test_ai_brain.exe test_touch_layout.exe test_battle_scene_policy.exe test_battle_animation.exe
+TESTS := test_config.exe test_fighter_config.exe test_choice_selector.exe test_choice_selector_view.exe test_cat_selection.exe test_cat_select_scene.exe test_cat_select_scene_draw.exe test_prebattle_scene.exe test_prebattle_scene_draw.exe test_localization.exe test_audio_service.exe test_music_stream.exe test_texture_ids.exe test_texture_cache.exe test_battle_background.exe test_font_layout.exe test_scene_init.exe test_title_scene_draw.exe test_debug_scene.exe test_debug_scene_draw.exe test_battle.exe test_ai.exe test_ai_policy.exe test_ai_brain.exe test_touch_layout.exe test_battle_scene_policy.exe test_battle_animation.exe
 
 .PHONY: all clean host-test test_localization test_battle test_ai test_ai_brain test_touch_layout test_battle_scene_policy test_battle_animation
 
@@ -26,7 +26,9 @@ host-test: $(TESTS)
 	./test_choice_selector_view.exe
 	./test_cat_selection.exe
 	./test_cat_select_scene.exe
+	./test_cat_select_scene_draw.exe
 	./test_prebattle_scene.exe
+	./test_prebattle_scene_draw.exe
 	./test_localization.exe
 	./test_audio_service.exe
 	./test_music_stream.exe
@@ -68,17 +70,23 @@ test_fighter_config.exe: test_fighter_config.c ../../include/fighter_config.h ..
 test_choice_selector.exe: test_choice_selector.c ../../include/choice_selector.h ../../source/ui/choice_selector.c
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /I../../include test_choice_selector.c ../../source/ui/choice_selector.c /Fe:$@'
 
-test_choice_selector_view.exe: test_choice_selector_view.c ../../include/choice_selector_view.h ../../include/graphics_service.h ../../source/ui/choice_selector_view.c
-	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Istubs /I../../include test_choice_selector_view.c ../../source/ui/choice_selector_view.c /Fe:$@'
+test_choice_selector_view.exe: test_choice_selector_view.c ../../include/choice_selector_view.h ../../include/graphics_service.h ../../source/ui/choice_selector_input.c ../../source/ui/choice_selector_view.c
+	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Istubs /I../../include test_choice_selector_view.c ../../source/ui/choice_selector_input.c ../../source/ui/choice_selector_view.c /Fe:$@'
 
 test_cat_selection.exe: test_cat_selection.c ../../include/cat_selector.h ../../include/cat_selection.h ../../include/choice_selector.h ../../include/battle_rng.h ../../source/ui/cat_selector.c ../../source/ui/cat_selection.c ../../source/ui/choice_selector.c ../../source/battle/battle_rng.c
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /I../../include test_cat_selection.c ../../source/ui/cat_selector.c ../../source/ui/cat_selection.c ../../source/ui/choice_selector.c ../../source/battle/battle_rng.c /Fe:$@'
 
-test_cat_select_scene.exe: test_cat_select_scene.c ../../include/cat_select_scene.h ../../source/ui/cat_select_scene.c stubs/nds.h
-	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Istubs /I../../include test_cat_select_scene.c ../../source/ui/cat_select_scene.c /Fe:$@'
+test_cat_select_scene.exe: test_cat_select_scene.c ../../include/cat_select_scene.h ../../source/ui/cat_select_scene.c ../../source/ui/choice_selector_input.c stubs/nds.h
+	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Istubs /I../../include test_cat_select_scene.c ../../source/ui/cat_select_scene.c ../../source/ui/choice_selector_input.c /Fe:$@'
+
+test_cat_select_scene_draw.exe: test_cat_select_scene_draw.c ../../include/cat_select_scene.h ../../source/ui/cat_select_scene_view.c ../../source/ui/choice_selector_view.c stubs/nds.h
+	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Istubs /I../../include test_cat_select_scene_draw.c ../../source/ui/cat_select_scene_view.c ../../source/ui/choice_selector_view.c /Fe:$@'
 
 test_prebattle_scene.exe: test_prebattle_scene.c ../../include/prebattle_scene.h ../../source/ui/prebattle_scene.c stubs/nds.h
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Istubs /I../../include test_prebattle_scene.c ../../source/ui/prebattle_scene.c /Fe:$@'
+
+test_prebattle_scene_draw.exe: test_prebattle_scene_draw.c ../../include/prebattle_scene.h ../../source/ui/prebattle_scene_view.c ../../source/battle/fighter_config.c stubs/nds.h
+	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Istubs /I../../include test_prebattle_scene_draw.c ../../source/ui/prebattle_scene_view.c ../../source/battle/fighter_config.c /Fe:$@'
 
 test_localization.exe: test_localization.c ../../include/game_terms.h ../../include/localization.h ../../source/localization/localization.c ../../source/localization/strings_zh_cn.c ../../source/localization/strings_en.c
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /utf-8 /W4 /WX /I../../include test_localization.c ../../source/localization/localization.c ../../source/localization/strings_zh_cn.c ../../source/localization/strings_en.c /Fe:$@'
@@ -107,11 +115,11 @@ test_scene_init.exe: test_scene_init.c ../../include/ui_scene.h
 test_title_scene_draw.exe: test_title_scene_draw.c ../../include/ui_scene.h ../../include/graphics_service.h ../../include/localization.h ../../source/ui/title_scene.c ../../source/ui/scene_status.c stubs/nds.h
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Istubs /I../../include test_title_scene_draw.c ../../source/ui/title_scene.c ../../source/ui/scene_status.c /Fe:$@'
 
-test_debug_scene.exe: test_debug_scene.c ../../include/debug_scene.h ../../source/ui/debug_scene.c ../../source/ui/cat_selector.c ../../source/ui/choice_selector.c ../../source/battle/battle_rng.c stubs/nds.h
-	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Istubs /I../../include test_debug_scene.c ../../source/ui/debug_scene.c ../../source/ui/cat_selector.c ../../source/ui/choice_selector.c ../../source/battle/battle_rng.c /Fe:$@'
+test_debug_scene.exe: test_debug_scene.c ../../include/debug_scene.h ../../source/ui/debug_scene.c ../../source/ui/cat_selector.c ../../source/ui/choice_selector.c ../../source/ui/choice_selector_input.c ../../source/battle/battle_rng.c stubs/nds.h
+	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Istubs /I../../include test_debug_scene.c ../../source/ui/debug_scene.c ../../source/ui/cat_selector.c ../../source/ui/choice_selector.c ../../source/ui/choice_selector_input.c ../../source/battle/battle_rng.c /Fe:$@'
 
-test_debug_scene_draw.exe: test_debug_scene_draw.c ../../include/debug_scene.h ../../include/graphics_service.h ../../include/localization.h ../../source/ui/debug_scene.c ../../source/ui/debug_scene_view.c ../../source/ui/cat_selector.c ../../source/ui/choice_selector.c ../../source/ui/choice_selector_view.c ../../source/battle/battle_rng.c stubs/nds.h
-	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Istubs /I../../include test_debug_scene_draw.c ../../source/ui/debug_scene.c ../../source/ui/debug_scene_view.c ../../source/ui/cat_selector.c ../../source/ui/choice_selector.c ../../source/ui/choice_selector_view.c ../../source/battle/battle_rng.c /Fe:$@'
+test_debug_scene_draw.exe: test_debug_scene_draw.c ../../include/debug_scene.h ../../include/graphics_service.h ../../include/localization.h ../../source/ui/debug_scene.c ../../source/ui/debug_scene_view.c ../../source/ui/cat_selector.c ../../source/ui/choice_selector.c ../../source/ui/choice_selector_input.c ../../source/ui/choice_selector_view.c ../../source/battle/fighter_config.c ../../source/battle/battle_rng.c stubs/nds.h
+	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Istubs /I../../include test_debug_scene_draw.c ../../source/ui/debug_scene.c ../../source/ui/debug_scene_view.c ../../source/ui/cat_selector.c ../../source/ui/choice_selector.c ../../source/ui/choice_selector_input.c ../../source/ui/choice_selector_view.c ../../source/battle/fighter_config.c ../../source/battle/battle_rng.c /Fe:$@'
 
 test_battle.exe: test_battle.c ../../include/battle.h ../../include/battle_rng.h ../../source/battle/battle_core.c ../../source/battle/battle_rng.c
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /I../../include test_battle.c ../../source/battle/battle_core.c ../../source/battle/battle_rng.c /Fe:$@'

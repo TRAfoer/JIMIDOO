@@ -21,6 +21,8 @@ typedef enum CatSelectSceneResult {
 
 CatSelectCommand catSelectCommandForKeys(uint32_t keys_down);
 CatSelectCommand catSelectTouchCommandAt(int x, int y);
+bool catSelectScenePrepare(CatId cat);
+void catSelectSceneDraw(CatId cat, bool redraw_subscreen);
 CatSelectSceneResult catSelectSceneRun(CatSelectionSession *session);
 
 #endif

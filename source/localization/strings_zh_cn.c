@@ -78,6 +78,7 @@ const char *const text_table_zh_cn[TEXT_COUNT] = {
     [TEXT_STATUS_RAGE_GAIN] = "攒怒",
     [TEXT_STATUS_HEAL_RATE] = "回血",
     [TEXT_STATUS_RAGE_CAP] = "怒气上限",
+    [TEXT_UNIT_SECONDS_SHORT] = "秒",
 
     [TEXT_RULES_TITLE] = "战斗规则",
     [TEXT_RULES_SCRATCH] = "抓挠造成伤害",

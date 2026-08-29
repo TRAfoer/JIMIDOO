@@ -35,6 +35,9 @@ void choiceSelectorMove(ChoiceSelector *selector, int direction)
         selector->count == 0u || direction == 0) {
         return;
     }
+    if (selector->index >= selector->count) {
+        selector->index = 0u;
+    }
     if (direction > 0) {
         selector->index = (uint8_t)((selector->index + 1u) % selector->count);
     } else if (selector->index == 0u) {
@@ -47,10 +50,11 @@ void choiceSelectorMove(ChoiceSelector *selector, int direction)
 int choiceSelectorValue(const ChoiceSelector *selector, int fallback)
 {
     if (selector == NULL || selector->options == NULL ||
-        selector->count == 0u || selector->index >= selector->count) {
+        selector->count == 0u) {
         return fallback;
     }
-    return selector->options[selector->index].value;
+    return selector->options[selector->index < selector->count ?
+                             selector->index : 0u].value;
 }
 
 uint8_t choiceSelectorIndex(const ChoiceSelector *selector)

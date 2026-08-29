@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <nds.h>
+#include "choice_selector_view.h"
 
 bool debugSceneEntryRequested(uint32_t keys_down, uint32_t keys_held)
 { return debugTitleLaunchForKeys(keys_down, keys_held) == DEBUG_TITLE_LAUNCH_MENU; }
@@ -73,12 +74,15 @@ void debugSceneApplyCommand(DebugSceneState *state, DebugSceneCommand command)
 
 void debugSceneApplyTouch(DebugSceneState *state, int x, int y)
 {
+    ChoiceSelectorView view;
+    ChoiceSelectorViewCommand command;
     if (state == NULL || x < 0 || x >= 256 || y < 0 || y >= 132) return;
-    if (y < 44) state->row = DEBUG_ROW_CRISIS;
-    else if (y < 88) state->row = DEBUG_ROW_PLAYER;
-    else state->row = DEBUG_ROW_ENEMY;
-    if (x < 64) debugSceneApplyCommand(state, DEBUG_COMMAND_PREVIOUS);
-    else if (x >= 192) debugSceneApplyCommand(state, DEBUG_COMMAND_NEXT);
+    if (y < 44) { state->row = DEBUG_ROW_CRISIS; view = (ChoiceSelectorView){8,4,240,36}; }
+    else if (y < 88) { state->row = DEBUG_ROW_PLAYER; view = (ChoiceSelectorView){8,44,240,40}; }
+    else { state->row = DEBUG_ROW_ENEMY; view = (ChoiceSelectorView){8,88,240,40}; }
+    command = choiceSelectorViewTouchCommandAt(&view, x, y);
+    if (command == CHOICE_VIEW_PREVIOUS) debugSceneApplyCommand(state, DEBUG_COMMAND_PREVIOUS);
+    if (command == CHOICE_VIEW_NEXT) debugSceneApplyCommand(state, DEBUG_COMMAND_NEXT);
 }
 
 bool debugSceneResolve(const DebugSceneState *state, BattleRng *rng,

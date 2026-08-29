@@ -27,7 +27,7 @@ uint8_t aiActionProbabilityCap(uint8_t crisis){(void)crisis;return 35u;}
 int main(void)
 {
     DebugSceneState state;
-    debugSceneStateInit(&state);
+    debugSceneStateInit(&state, 37u);
     assert(debugScenePrepare(&state));
     assert(load_count==2u);
     debugSceneDraw(&state,true);

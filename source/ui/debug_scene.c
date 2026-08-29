@@ -15,11 +15,12 @@ DebugTitleLaunch debugTitleLaunchForKeys(uint32_t keys_down,
                                       DEBUG_TITLE_LAUNCH_QUICK_BATTLE;
 }
 
-void debugSceneStateInit(DebugSceneState *state)
+void debugSceneStateInit(DebugSceneState *state, uint8_t formal_status)
 {
     if (state == NULL) return;
+    state->player_status = formal_status;
     state->crisis = 1u;
-    state->row = DEBUG_ROW_CRISIS;
+    state->row = DEBUG_ROW_PLAYER_STATUS;
     (void)catSelectorInit(&state->player_selector, true, CAT_CHOICE_ORANGE);
     (void)catSelectorInit(&state->enemy_selector, true, CAT_CHOICE_TABBY);
 }
@@ -37,13 +38,13 @@ DebugSceneCommand debugSceneKeyCommand(uint32_t keys_down)
     return DEBUG_COMMAND_NONE;
 }
 
-static void adjustCrisis(DebugSceneState *state, int amount)
+static void adjustValue(uint8_t *target, int amount, int minimum)
 {
-    int value = state->crisis < 1u ? 1 : state->crisis;
+    int value = *target < minimum ? minimum : *target;
     value += amount;
-    if (value < 1) value = 1;
+    if (value < minimum) value = minimum;
     if (value > 255) value = 255;
-    state->crisis = (uint8_t)value;
+    *target = (uint8_t)value;
 }
 
 void debugSceneApplyCommand(DebugSceneState *state, DebugSceneCommand command)
@@ -51,7 +52,7 @@ void debugSceneApplyCommand(DebugSceneState *state, DebugSceneCommand command)
     ChoiceSelector *selector;
     if (state == NULL) return;
     if (command == DEBUG_COMMAND_ROW_PREVIOUS) {
-        state->row = state->row == DEBUG_ROW_CRISIS ? DEBUG_ROW_ENEMY :
+        state->row = state->row == DEBUG_ROW_PLAYER_STATUS ? DEBUG_ROW_ENEMY :
                      (DebugSceneRow)(state->row - 1);
         return;
     }
@@ -59,11 +60,15 @@ void debugSceneApplyCommand(DebugSceneState *state, DebugSceneCommand command)
         state->row = (DebugSceneRow)((state->row + 1) % DEBUG_ROW_COUNT);
         return;
     }
-    if (state->row == DEBUG_ROW_CRISIS) {
-        if (command == DEBUG_COMMAND_PREVIOUS) adjustCrisis(state, -1);
-        if (command == DEBUG_COMMAND_NEXT) adjustCrisis(state, 1);
-        if (command == DEBUG_COMMAND_MINUS_10) adjustCrisis(state, -10);
-        if (command == DEBUG_COMMAND_PLUS_10) adjustCrisis(state, 10);
+    if (state->row == DEBUG_ROW_PLAYER_STATUS ||
+        state->row == DEBUG_ROW_CRISIS) {
+        uint8_t *target = state->row == DEBUG_ROW_PLAYER_STATUS
+                              ? &state->player_status : &state->crisis;
+        int minimum = state->row == DEBUG_ROW_CRISIS ? 1 : 0;
+        if (command == DEBUG_COMMAND_PREVIOUS) adjustValue(target, -1, minimum);
+        if (command == DEBUG_COMMAND_NEXT) adjustValue(target, 1, minimum);
+        if (command == DEBUG_COMMAND_MINUS_10) adjustValue(target, -10, minimum);
+        if (command == DEBUG_COMMAND_PLUS_10) adjustValue(target, 10, minimum);
         return;
     }
     selector = state->row == DEBUG_ROW_PLAYER ? &state->player_selector :
@@ -76,10 +81,11 @@ void debugSceneApplyTouch(DebugSceneState *state, int x, int y)
 {
     ChoiceSelectorView view;
     ChoiceSelectorViewCommand command;
-    if (state == NULL || x < 0 || x >= 256 || y < 0 || y >= 132) return;
-    if (y < 44) { state->row = DEBUG_ROW_CRISIS; view = (ChoiceSelectorView){8,4,240,36}; }
-    else if (y < 88) { state->row = DEBUG_ROW_PLAYER; view = (ChoiceSelectorView){8,44,240,40}; }
-    else { state->row = DEBUG_ROW_ENEMY; view = (ChoiceSelectorView){8,88,240,40}; }
+    if (state == NULL || x < 0 || x >= 256 || y < 0 || y >= 128) return;
+    if (y < 32) { state->row = DEBUG_ROW_PLAYER_STATUS; return; }
+    if (y < 64) { state->row = DEBUG_ROW_CRISIS; return; }
+    if (y < 96) { state->row = DEBUG_ROW_PLAYER; view = (ChoiceSelectorView){8,68,240,28}; }
+    else { state->row = DEBUG_ROW_ENEMY; view = (ChoiceSelectorView){8,100,240,28}; }
     command = choiceSelectorViewTouchCommandAt(&view, x, y);
     if (command == CHOICE_VIEW_PREVIOUS) debugSceneApplyCommand(state, DEBUG_COMMAND_PREVIOUS);
     if (command == CHOICE_VIEW_NEXT) debugSceneApplyCommand(state, DEBUG_COMMAND_NEXT);
@@ -89,10 +95,17 @@ bool debugSceneResolve(const DebugSceneState *state, BattleRng *rng,
                        DebugBattleSelection *selection)
 {
     if (state == NULL || rng == NULL || selection == NULL) return false;
+    selection->player_status = state->player_status;
     selection->crisis = state->crisis < 1u ? 1u : state->crisis;
     selection->player_cat = catChoiceResolve(
         catSelectorChoice(&state->player_selector), rng);
     selection->enemy_cat = catChoiceResolve(
         catSelectorChoice(&state->enemy_selector), rng);
     return true;
+}
+
+uint16_t debugSceneRewardCount(const DebugSceneState *state)
+{
+    return state == NULL ? 0u :
+           progressionRewardCount(state->player_status, state->crisis);
 }

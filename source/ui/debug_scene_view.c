@@ -1,151 +1,101 @@
 #include "debug_scene.h"
 
 #include <stdio.h>
-
 #include <nds.h>
 
 #include "ai.h"
 #include "audio_service.h"
+#include "choice_selector_view.h"
 #include "font_layout.h"
 #include "graphics_service.h"
 #include "localization.h"
 
-#define SCREEN_WIDTH 256
-
-static int centeredTextX(const char *text, unsigned int scale)
+static const char *choiceLabel(CatChoice choice)
 {
-    return (SCREEN_WIDTH - fontTextWidth(text, scale)) / 2;
+    return choice == CAT_CHOICE_RANDOM ? textGet(TEXT_CHOICE_RANDOM) :
+           textGet(TEXT_CAT_NAME((CatId)choice));
 }
 
-bool debugScenePrepare(void)
+bool debugScenePrepare(const DebugSceneState *state)
 {
+    CatChoice player;
+    CatChoice enemy;
+    if (state == NULL) return false;
+    player = catSelectorChoice(&state->player_selector);
+    enemy = catSelectorChoice(&state->enemy_selector);
     catTexturesReset();
-    if (!catTextureLoad(CAT_ORANGE, CAT_ACTION_IDLE) ||
-        !catTextureLoad(CAT_TABBY, CAT_ACTION_IDLE)) {
-        catTexturesReset();
-        return false;
-    }
+    if (player != CAT_CHOICE_RANDOM &&
+        !catTextureLoad((CatId)player, CAT_ACTION_IDLE)) return false;
+    if (enemy != CAT_CHOICE_RANDOM && enemy != player &&
+        !catTextureLoad((CatId)enemy, CAT_ACTION_IDLE)) return false;
     return true;
 }
 
-static void drawButton(int x, int y, int width, int height, uint16_t color,
-                       const char *label)
+static void drawLower(const DebugSceneState *state)
 {
-    graphicsSubFillRect(x + 2, y + 2, width - 4, height - 4, color);
-    graphicsTextDrawSub(x + (width - fontTextWidth(label, FONT_SCALE_HALF)) / 2,
-                        y + (height - 8) / 2, FONT_SCALE_HALF,
-                        RGB15(31, 29, 23), label);
-}
-
-static void drawSubscreen(uint8_t crisis)
-{
-    char value[8];
-    char back[48];
-    char start[48];
-    uint16_t panel = RGB15(7, 9, 13);
-    uint16_t button = RGB15(9, 14, 19);
-    uint16_t accent = RGB15(6, 22, 22);
-
-    snprintf(value, sizeof(value), "%u", (unsigned int)crisis);
-    snprintf(back, sizeof(back), "B %s", textGet(TEXT_MENU_BACK));
-    snprintf(start, sizeof(start), "A %s", textGet(TEXT_PREBATTLE_START));
+    char crisis[24];
+    ChoiceSelectorView player = {8, 44, 240, 40};
+    ChoiceSelectorView enemy = {8, 88, 240, 40};
+    snprintf(crisis, sizeof(crisis), "<  %u  >", (unsigned int)state->crisis);
     graphicsSubClear(RGB15(3, 4, 6));
-    graphicsSubFillRect(8, 6, 240, 54, panel);
-    graphicsTextDrawSub(centeredTextX(textGet(TEXT_PREBATTLE_CRISIS),
-                                     FONT_SCALE_HALF),
-                        13, FONT_SCALE_HALF, RGB15(23, 25, 27),
-                        textGet(TEXT_PREBATTLE_CRISIS));
-    graphicsTextDrawSub(centeredTextX(value, FONT_SCALE_ONE), 34,
-                        FONT_SCALE_ONE, RGB15(31, 24, 5), value);
-    drawButton(0, 70, 64, 50, button, "-10");
-    drawButton(64, 70, 64, 50, button, "-1");
-    drawButton(128, 70, 64, 50, button, "+1");
-    drawButton(192, 70, 64, 50, button, "+10");
-    drawButton(0, 128, 128, 64, button, back);
-    drawButton(128, 128, 128, 64, accent, start);
+    graphicsSubFillRect(8, 4, 240, 36,
+                        state->row == DEBUG_ROW_CRISIS ? RGB15(7,20,20) : RGB15(7,9,13));
+    graphicsTextDrawSub(16, 16, FONT_SCALE_HALF, RGB15(31,29,23), textGet(TEXT_PREBATTLE_CRISIS));
+    graphicsTextDrawSub(170, 16, FONT_SCALE_HALF, RGB15(31,22,5), crisis);
+    choiceSelectorViewDraw(&player, choiceLabel(catSelectorChoice(&state->player_selector)),
+                           state->row == DEBUG_ROW_PLAYER);
+    choiceSelectorViewDraw(&enemy, choiceLabel(catSelectorChoice(&state->enemy_selector)),
+                           state->row == DEBUG_ROW_ENEMY);
+    graphicsSubFillRect(0,144,128,48,RGB15(7,9,13));
+    graphicsSubFillRect(128,144,128,48,RGB15(6,22,22));
+    graphicsTextDrawSub(24,164,FONT_SCALE_HALF,RGB15(31,29,23),textGet(TEXT_MENU_BACK));
+    graphicsTextDrawSub(148,164,FONT_SCALE_HALF,RGB15(31,29,23),textGet(TEXT_PREBATTLE_START));
 }
 
-void debugSceneDraw(uint8_t crisis, bool redraw_subscreen)
+void debugSceneDraw(const DebugSceneState *state, bool redraw_subscreen)
 {
-    char value[8];
-    char percent[8];
-    const char *title = textGet(TEXT_DEBUG_TITLE);
-    const char *crisis_label = textGet(TEXT_PREBATTLE_CRISIS);
-    const char *rate_label = textGet(TEXT_DEBUG_ACTION_CAP);
-    const char *controls = textGet(TEXT_DEBUG_CONTROLS);
-    uint16_t cream = RGB15(31, 29, 23);
-    uint16_t gold = RGB15(31, 22, 5);
-
-    snprintf(value, sizeof(value), "%u", (unsigned int)crisis);
-    snprintf(percent, sizeof(percent), "%u%%",
-             (unsigned int)aiActionProbabilityCap(crisis));
-    if (redraw_subscreen) {
-        drawSubscreen(crisis);
-    }
-
+    CatChoice player;
+    CatChoice enemy;
+    char cap[16];
+    if (state == NULL) return;
+    player = catSelectorChoice(&state->player_selector);
+    enemy = catSelectorChoice(&state->enemy_selector);
+    if (redraw_subscreen) drawLower(state);
     graphicsFrameBegin();
-    graphicsTopFillGradient(RGB15(6, 8, 11), RGB15(2, 3, 5),
-                            RGB15(7, 8, 9), RGB15(11, 12, 13));
-    graphicsTopFillRect(0, 0, 256, 61, RGB15(3, 4, 6));
-    graphicsTopFillRect(0, 166, 256, 26, RGB15(3, 4, 6));
-    graphicsTextDrawTop(centeredTextX(title, FONT_SCALE_HALF), 5,
-                        FONT_SCALE_HALF, gold, title);
-    graphicsTextDrawTop(8, 25, FONT_SCALE_HALF, cream, crisis_label);
-    graphicsTextDrawTop(8, 43, FONT_SCALE_HALF, gold, value);
-    graphicsTextDrawTop(145, 25, FONT_SCALE_HALF, cream, rate_label);
-    graphicsTextDrawTop(190, 43, FONT_SCALE_HALF, gold, percent);
-    catTextureDraw(CAT_ORANGE, CAT_ACTION_IDLE, 0, 55, false);
-    catTextureDraw(CAT_TABBY, CAT_ACTION_IDLE, 128, 55, true);
-    graphicsTextDrawTop(centeredTextX(controls, FONT_SCALE_HALF), 174,
-                        FONT_SCALE_HALF, cream, controls);
+    graphicsTopFillGradient(RGB15(6,8,11),RGB15(2,3,5),RGB15(7,8,9),RGB15(11,12,13));
+    graphicsTextDrawTop(78,5,FONT_SCALE_HALF,RGB15(31,22,5),textGet(TEXT_DEBUG_TITLE));
+    if (player != CAT_CHOICE_RANDOM) catTextureDraw((CatId)player,CAT_ACTION_IDLE,0,36,false);
+    else graphicsTextDrawTop(56,90,FONT_SCALE_ONE,RGB15(31,22,5),"?");
+    if (enemy != CAT_CHOICE_RANDOM) catTextureDraw((CatId)enemy,CAT_ACTION_IDLE,128,36,true);
+    else graphicsTextDrawTop(184,90,FONT_SCALE_ONE,RGB15(31,22,5),"?");
+    snprintf(cap,sizeof(cap),"%u%%",(unsigned int)aiActionProbabilityCap(state->crisis));
+    graphicsTextDrawTop(94,174,FONT_SCALE_HALF,RGB15(31,29,23),cap);
     graphicsFrameEnd();
 }
 
 #ifdef __NDS__
-
-DebugSceneResult debugSceneRun(uint8_t *crisis)
+DebugSceneResult debugSceneRun(DebugSceneState *state, BattleRng *rng,
+                               DebugBattleSelection *selection)
 {
     bool dirty = true;
-
-    if (crisis == NULL || !debugScenePrepare()) {
+    if (state == NULL || rng == NULL || selection == NULL || !debugScenePrepare(state))
         return DEBUG_SCENE_UNAVAILABLE;
-    }
-    *crisis = debugSceneApplyCommand(*crisis, DEBUG_COMMAND_NONE);
     while (1) {
         DebugSceneCommand command;
-        uint8_t adjusted;
-
-        swiWaitForVBlank();
-        scanKeys();
-        uint32_t keys_down = keysDown();
-        command = debugSceneKeyCommand(keys_down);
-        if (command == DEBUG_COMMAND_NONE &&
-            (keys_down & KEY_TOUCH) != 0u) {
-            touchPosition touch;
-            touchRead(&touch);
-            command = debugSceneTouchCommandAt(touch.px, touch.py);
+        swiWaitForVBlank(); scanKeys(); command = debugSceneKeyCommand(keysDown());
+        if ((keysDown() & KEY_TOUCH) != 0u) {
+            touchPosition touch; touchRead(&touch);
+            if (touch.py >= 144) command = touch.px < 128 ? DEBUG_COMMAND_BACK : DEBUG_COMMAND_START;
+            else { debugSceneApplyTouch(state,touch.px,touch.py); dirty = true; command = DEBUG_COMMAND_NONE; }
         }
-        if (command == DEBUG_COMMAND_START) {
-            return DEBUG_SCENE_START;
-        }
-        if (command == DEBUG_COMMAND_BACK) {
-            return DEBUG_SCENE_BACK;
-        }
-        adjusted = debugSceneApplyCommand(*crisis, command);
-        dirty = dirty || adjusted != *crisis;
-        *crisis = adjusted;
-        audioUpdate();
-        debugSceneDraw(*crisis, dirty);
-        dirty = false;
+        if (command == DEBUG_COMMAND_BACK) return DEBUG_SCENE_BACK;
+        if (command == DEBUG_COMMAND_START) return debugSceneResolve(state,rng,selection) ? DEBUG_SCENE_START : DEBUG_SCENE_UNAVAILABLE;
+        if (command != DEBUG_COMMAND_NONE) { debugSceneApplyCommand(state,command); if (!debugScenePrepare(state)) return DEBUG_SCENE_UNAVAILABLE; dirty = true; }
+        audioUpdate(); debugSceneDraw(state,dirty); dirty = false;
     }
 }
-
 #else
-
-DebugSceneResult debugSceneRun(uint8_t *crisis)
-{
-    (void)crisis;
-    return DEBUG_SCENE_UNAVAILABLE;
-}
-
+DebugSceneResult debugSceneRun(DebugSceneState *state, BattleRng *rng,
+                               DebugBattleSelection *selection)
+{ (void)state; (void)rng; (void)selection; return DEBUG_SCENE_UNAVAILABLE; }
 #endif

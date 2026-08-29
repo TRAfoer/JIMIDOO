@@ -11,6 +11,7 @@
 #define KEY_LEFT (1U << 5)
 #define KEY_UP (1U << 6)
 #define KEY_DOWN (1U << 7)
+#define KEY_R (1U << 8)
 #define KEY_L (1U << 9)
 #define RGB15(red, green, blue) \
     ((uint16_t)((red) | ((green) << 5) | ((blue) << 10)))

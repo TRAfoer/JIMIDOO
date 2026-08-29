@@ -1,94 +1,94 @@
 #include "debug_scene.h"
 
+#include <stddef.h>
 #include <nds.h>
 
 bool debugSceneEntryRequested(uint32_t keys_down, uint32_t keys_held)
-{
-    return debugTitleLaunchForKeys(keys_down, keys_held) ==
-           DEBUG_TITLE_LAUNCH_MENU;
-}
+{ return debugTitleLaunchForKeys(keys_down, keys_held) == DEBUG_TITLE_LAUNCH_MENU; }
 
 DebugTitleLaunch debugTitleLaunchForKeys(uint32_t keys_down,
                                         uint32_t keys_held)
 {
-    if ((keys_down & KEY_START) == 0u) {
-        return DEBUG_TITLE_LAUNCH_NONE;
-    }
+    if ((keys_down & KEY_START) == 0u) return DEBUG_TITLE_LAUNCH_NONE;
     return (keys_held & KEY_L) != 0u ? DEBUG_TITLE_LAUNCH_MENU :
                                       DEBUG_TITLE_LAUNCH_QUICK_BATTLE;
 }
 
+void debugSceneStateInit(DebugSceneState *state)
+{
+    if (state == NULL) return;
+    state->crisis = 1u;
+    state->row = DEBUG_ROW_CRISIS;
+    (void)catSelectorInit(&state->player_selector, true, CAT_CHOICE_ORANGE);
+    (void)catSelectorInit(&state->enemy_selector, true, CAT_CHOICE_TABBY);
+}
+
 DebugSceneCommand debugSceneKeyCommand(uint32_t keys_down)
 {
-    if ((keys_down & KEY_A) != 0u) {
-        return DEBUG_COMMAND_START;
-    }
-    if ((keys_down & KEY_B) != 0u) {
-        return DEBUG_COMMAND_BACK;
-    }
-    if ((keys_down & KEY_UP) != 0u) {
-        return DEBUG_COMMAND_PLUS_10;
-    }
-    if ((keys_down & KEY_DOWN) != 0u) {
-        return DEBUG_COMMAND_MINUS_10;
-    }
-    if ((keys_down & KEY_RIGHT) != 0u) {
-        return DEBUG_COMMAND_PLUS_1;
-    }
-    if ((keys_down & KEY_LEFT) != 0u) {
-        return DEBUG_COMMAND_MINUS_1;
-    }
+    if ((keys_down & KEY_A) != 0u) return DEBUG_COMMAND_START;
+    if ((keys_down & KEY_B) != 0u) return DEBUG_COMMAND_BACK;
+    if ((keys_down & KEY_UP) != 0u) return DEBUG_COMMAND_ROW_PREVIOUS;
+    if ((keys_down & KEY_DOWN) != 0u) return DEBUG_COMMAND_ROW_NEXT;
+    if ((keys_down & KEY_L) != 0u) return DEBUG_COMMAND_MINUS_10;
+    if ((keys_down & KEY_R) != 0u) return DEBUG_COMMAND_PLUS_10;
+    if ((keys_down & KEY_LEFT) != 0u) return DEBUG_COMMAND_PREVIOUS;
+    if ((keys_down & KEY_RIGHT) != 0u) return DEBUG_COMMAND_NEXT;
     return DEBUG_COMMAND_NONE;
 }
 
-DebugSceneCommand debugSceneTouchCommandAt(int x, int y)
+static void adjustCrisis(DebugSceneState *state, int amount)
 {
-    if (x < 0 || x >= 256 || y < 0 || y >= 192) {
-        return DEBUG_COMMAND_NONE;
-    }
-    if (y >= 70 && y < 120) {
-        if (x < 64) {
-            return DEBUG_COMMAND_MINUS_10;
-        }
-        if (x < 128) {
-            return DEBUG_COMMAND_MINUS_1;
-        }
-        if (x < 192) {
-            return DEBUG_COMMAND_PLUS_1;
-        }
-        return DEBUG_COMMAND_PLUS_10;
-    }
-    if (y >= 128) {
-        return x < 128 ? DEBUG_COMMAND_BACK : DEBUG_COMMAND_START;
-    }
-    return DEBUG_COMMAND_NONE;
+    int value = state->crisis < 1u ? 1 : state->crisis;
+    value += amount;
+    if (value < 1) value = 1;
+    if (value > 255) value = 255;
+    state->crisis = (uint8_t)value;
 }
 
-uint8_t debugSceneApplyCommand(uint8_t crisis, DebugSceneCommand command)
+void debugSceneApplyCommand(DebugSceneState *state, DebugSceneCommand command)
 {
-    int value = crisis < 1u ? 1 : crisis;
+    ChoiceSelector *selector;
+    if (state == NULL) return;
+    if (command == DEBUG_COMMAND_ROW_PREVIOUS) {
+        state->row = state->row == DEBUG_ROW_CRISIS ? DEBUG_ROW_ENEMY :
+                     (DebugSceneRow)(state->row - 1);
+        return;
+    }
+    if (command == DEBUG_COMMAND_ROW_NEXT) {
+        state->row = (DebugSceneRow)((state->row + 1) % DEBUG_ROW_COUNT);
+        return;
+    }
+    if (state->row == DEBUG_ROW_CRISIS) {
+        if (command == DEBUG_COMMAND_PREVIOUS) adjustCrisis(state, -1);
+        if (command == DEBUG_COMMAND_NEXT) adjustCrisis(state, 1);
+        if (command == DEBUG_COMMAND_MINUS_10) adjustCrisis(state, -10);
+        if (command == DEBUG_COMMAND_PLUS_10) adjustCrisis(state, 10);
+        return;
+    }
+    selector = state->row == DEBUG_ROW_PLAYER ? &state->player_selector :
+                                                &state->enemy_selector;
+    if (command == DEBUG_COMMAND_PREVIOUS) choiceSelectorMove(selector, -1);
+    if (command == DEBUG_COMMAND_NEXT) choiceSelectorMove(selector, 1);
+}
 
-    switch (command) {
-        case DEBUG_COMMAND_MINUS_10:
-            value -= 10;
-            break;
-        case DEBUG_COMMAND_MINUS_1:
-            --value;
-            break;
-        case DEBUG_COMMAND_PLUS_1:
-            ++value;
-            break;
-        case DEBUG_COMMAND_PLUS_10:
-            value += 10;
-            break;
-        default:
-            break;
-    }
-    if (value < 1) {
-        value = 1;
-    }
-    if (value > 255) {
-        value = 255;
-    }
-    return (uint8_t)value;
+void debugSceneApplyTouch(DebugSceneState *state, int x, int y)
+{
+    if (state == NULL || x < 0 || x >= 256 || y < 0 || y >= 132) return;
+    if (y < 44) state->row = DEBUG_ROW_CRISIS;
+    else if (y < 88) state->row = DEBUG_ROW_PLAYER;
+    else state->row = DEBUG_ROW_ENEMY;
+    if (x < 64) debugSceneApplyCommand(state, DEBUG_COMMAND_PREVIOUS);
+    else if (x >= 192) debugSceneApplyCommand(state, DEBUG_COMMAND_NEXT);
+}
+
+bool debugSceneResolve(const DebugSceneState *state, BattleRng *rng,
+                       DebugBattleSelection *selection)
+{
+    if (state == NULL || rng == NULL || selection == NULL) return false;
+    selection->crisis = state->crisis < 1u ? 1u : state->crisis;
+    selection->player_cat = catChoiceResolve(
+        catSelectorChoice(&state->player_selector), rng);
+    selection->enemy_cat = catChoiceResolve(
+        catSelectorChoice(&state->enemy_selector), rng);
+    return true;
 }

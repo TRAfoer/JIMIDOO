@@ -20,7 +20,7 @@ DEFAULT_ATLAS = ROOT / "assets" / "fonts" / "jimidou_font_atlas.png"
 DEFAULT_METRICS = ROOT / "include" / "generated" / "jimidou_font_metrics.h"
 ATLAS_WIDTH = 1024
 PADDING = 1
-PIXEL_SIZE = 24
+PIXEL_SIZE = 22
 SUBSET_FAMILY = "JiMiDoo Sans"
 SUBSET_POSTSCRIPT_NAME = "JiMiDooSans-Regular"
 

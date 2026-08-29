@@ -117,7 +117,8 @@ class FontRuntimeArtifactTest(unittest.TestCase):
                 width, height = atlas.size
                 texture_height = 1 << (height - 1).bit_length()
                 self.assertEqual(len(image_data), width * texture_height)
-                self.assertEqual(set(image_data[width * height :]), {0})
+                padding = image_data[width * height :]
+                self.assertFalse(set(padding) - {0})
                 samples = atlas.convert("L").tobytes()
                 expected = bytes(
                     0 if sample == 0

@@ -34,20 +34,21 @@ void crisisSelectSceneDraw(const CatSelectionSession *session, uint8_t status,
         return;
     }
     snprintf(status_line, sizeof(status_line), "%s %u",
-             textGet(TEXT_LABEL_PLAYER), (unsigned int)status);
+             textGet(TEXT_STATUS_GLOBAL_STATUS), (unsigned int)status);
     snprintf(crisis_line, sizeof(crisis_line), "%s %u",
              textGet(TEXT_PREBATTLE_CRISIS), (unsigned int)state->value);
-    snprintf(range_line, sizeof(range_line), "%u - %u",
+    snprintf(range_line, sizeof(range_line), "%s %u - %u",
+             textGet(TEXT_CHALLENGE_RANGE),
              (unsigned int)state->minimum, (unsigned int)state->maximum);
     snprintf(back, sizeof(back), "B %s", textGet(TEXT_MENU_BACK));
     snprintf(confirm, sizeof(confirm), "A %s", textGet(TEXT_MENU_CONFIRM));
 
     if (redraw_subscreen) {
         graphicsSubClear(RGB15(3, 4, 6));
-        graphicsTextDrawSub(centered(textGet(TEXT_PREBATTLE_CRISIS),
+        graphicsTextDrawSub(centered(textGet(TEXT_SELECT_CRISIS_TITLE),
                                      FONT_SCALE_HALF),
                             16, FONT_SCALE_HALF, gold,
-                            textGet(TEXT_PREBATTLE_CRISIS));
+                            textGet(TEXT_SELECT_CRISIS_TITLE));
         graphicsSubFillRect(8, 72, 240, 64, RGB15(7, 9, 13));
         graphicsTextDrawSub(20, 94, FONT_SCALE_ONE, gold, "<");
         graphicsTextDrawSub(centered(crisis_line, FONT_SCALE_ONE), 90,

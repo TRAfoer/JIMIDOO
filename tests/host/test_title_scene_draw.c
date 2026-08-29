@@ -134,8 +134,11 @@ int main(void)
     titleSceneDraw();
     assertLowerDrawCount(0, 0, 0);
 
+    titleSceneSetLanguage(LANG_EN);
+    assert(titleSceneLanguage() == LANG_EN);
     cat_load_succeeds = true;
     assert(titleSceneInit(true) == TITLE_SCENE_INIT_READY);
+    assert(last_language == LANG_EN);
     titleSceneDraw();
     assertLowerDrawCount(1, 2, 2);
     assert(top_frame_count == 1);
@@ -144,25 +147,29 @@ int main(void)
     assertLowerDrawCount(1, 2, 2);
     assert(top_frame_count == 2);
 
-    titleSceneUpdate(0);
+    assert(!titleSceneUpdate(0));
     titleSceneDraw();
     assertLowerDrawCount(1, 2, 2);
     assert(top_frame_count == 3);
 
-    titleSceneUpdate(KEY_SELECT);
+    assert(titleSceneUpdate(KEY_SELECT));
     assert(language_set_count == 2);
-    assert(last_language == LANG_EN);
+    assert(last_language == LANG_ZH_CN);
     titleSceneDraw();
     assertLowerDrawCount(2, 4, 4);
     assert(top_frame_count == 4);
 
     assert(titleSceneInit(true) == TITLE_SCENE_INIT_READY);
-    assert(last_language == LANG_EN);
+    assert(last_language == LANG_ZH_CN);
+
+    titleSceneSetSaveWarning(true);
+    titleSceneDraw();
+    assert(sub_text_count == 7u);
 
     cat_load_succeeds = false;
     assert(titleSceneInit(false) == TITLE_SCENE_INIT_CAT_UNAVAILABLE);
     titleSceneDraw();
-    assertLowerDrawCount(2, 4, 4);
-    assert(top_frame_count == 4);
+    assertLowerDrawCount(3, 6, 7);
+    assert(top_frame_count == 5);
     return 0;
 }

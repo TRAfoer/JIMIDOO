@@ -11,6 +11,7 @@
 static Language title_language;
 static bool title_language_initialized;
 static bool title_audio_muted;
+static bool title_save_warning;
 static bool title_initialized;
 static bool title_subscreen_dirty;
 
@@ -41,16 +42,42 @@ TitleSceneInitStatus titleSceneInit(bool audio_available)
     return TITLE_SCENE_INIT_READY;
 }
 
-void titleSceneUpdate(uint32_t keys_down)
+void titleSceneSetLanguage(Language language)
+{
+    title_language = (unsigned int)language < LANG_COUNT ? language :
+                                                           LANG_ZH_CN;
+    title_language_initialized = true;
+    if (title_initialized) {
+        textSetLanguage(title_language);
+        title_subscreen_dirty = true;
+    }
+}
+
+Language titleSceneLanguage(void)
+{
+    return title_language_initialized ? title_language : LANG_ZH_CN;
+}
+
+void titleSceneSetSaveWarning(bool visible)
+{
+    if (title_save_warning != visible) {
+        title_save_warning = visible;
+        title_subscreen_dirty = true;
+    }
+}
+
+bool titleSceneUpdate(uint32_t keys_down)
 {
     if (!title_initialized) {
-        return;
+        return false;
     }
     if ((keys_down & KEY_SELECT) != 0) {
         title_language = title_language == LANG_ZH_CN ? LANG_EN : LANG_ZH_CN;
         textSetLanguage(title_language);
         title_subscreen_dirty = true;
+        return true;
     }
+    return false;
 }
 
 void titleSceneDraw(void)
@@ -78,6 +105,12 @@ void titleSceneDraw(void)
             graphicsTextDrawSub(centeredTextX(muted, FONT_SCALE_HALF), 142,
                                 FONT_SCALE_HALF, gold, muted);
         }
+        if (title_save_warning) {
+            graphicsTextDrawSub(centeredTextX(textGet(TEXT_ERROR_SAVE_FAILED),
+                                              FONT_SCALE_HALF),
+                                126, FONT_SCALE_HALF, gold,
+                                textGet(TEXT_ERROR_SAVE_FAILED));
+        }
         title_subscreen_dirty = false;
     }
 
@@ -93,6 +126,12 @@ void titleSceneDraw(void)
     if (title_audio_muted) {
         graphicsTextDrawTop(centeredTextX(muted, FONT_SCALE_HALF), 145,
                             FONT_SCALE_HALF, gold, muted);
+    }
+    if (title_save_warning) {
+        graphicsTextDrawTop(centeredTextX(textGet(TEXT_ERROR_SAVE_FAILED),
+                                          FONT_SCALE_HALF),
+                            132, FONT_SCALE_HALF, gold,
+                            textGet(TEXT_ERROR_SAVE_FAILED));
     }
     graphicsFrameEnd();
 }

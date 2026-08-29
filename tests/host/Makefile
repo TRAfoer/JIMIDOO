@@ -13,7 +13,7 @@ endif
 
 MSVC_SETUP = $(if $(filter __PATH__,$(VCVARS)),,call "$(VCVARS)" >nul && )
 
-TESTS := test_config.exe test_localization.exe test_audio_service.exe test_music_stream.exe test_texture_ids.exe test_texture_cache.exe test_battle_background.exe test_font_layout.exe test_scene_init.exe test_title_scene_draw.exe test_debug_scene.exe test_debug_scene_draw.exe test_battle.exe test_ai.exe test_ai_policy.exe test_ai_brain.exe test_touch_layout.exe test_battle_scene_policy.exe test_battle_animation.exe
+TESTS := test_config.exe test_fighter_config.exe test_localization.exe test_audio_service.exe test_music_stream.exe test_texture_ids.exe test_texture_cache.exe test_battle_background.exe test_font_layout.exe test_scene_init.exe test_title_scene_draw.exe test_debug_scene.exe test_debug_scene_draw.exe test_battle.exe test_ai.exe test_ai_policy.exe test_ai_brain.exe test_touch_layout.exe test_battle_scene_policy.exe test_battle_animation.exe
 
 .PHONY: all clean host-test test_localization test_battle test_ai test_ai_brain test_touch_layout test_battle_scene_policy test_battle_animation
 
@@ -21,6 +21,7 @@ all: host-test
 
 host-test: $(TESTS)
 	./test_config.exe
+	./test_fighter_config.exe
 	./test_localization.exe
 	./test_audio_service.exe
 	./test_music_stream.exe
@@ -54,6 +55,9 @@ test_localization: test_localization.exe
 
 test_config.exe: test_config.c ../../include/game_config.h
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /I../../include $< /Fe:$@'
+
+test_fighter_config.exe: test_fighter_config.c ../../include/fighter_config.h ../../include/game_config.h ../../include/battle.h ../../source/battle/fighter_config.c
+	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /I../../include test_fighter_config.c ../../source/battle/fighter_config.c /Fe:$@'
 
 test_localization.exe: test_localization.c ../../include/game_terms.h ../../include/localization.h ../../source/localization/localization.c ../../source/localization/strings_zh_cn.c ../../source/localization/strings_en.c
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /utf-8 /W4 /WX /I../../include test_localization.c ../../source/localization/localization.c ../../source/localization/strings_zh_cn.c ../../source/localization/strings_en.c /Fe:$@'

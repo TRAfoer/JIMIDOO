@@ -3,7 +3,7 @@
 #include "audio_service.h"
 #include "battle_scene.h"
 #include "debug_scene.h"
-#include "game_config.h"
+#include "fighter_config.h"
 #include "graphics_service.h"
 #include "ui_scene.h"
 
@@ -19,24 +19,6 @@ static void runSafeLoop(bool audio_available)
     }
 }
 
-static FighterSpec fighterSpecForCat(CatId cat)
-{
-    const CatBaseStats *base = configCatBase(cat);
-    FighterSpec fighter = {
-        base->max_hp,
-        base->attack,
-        base->rage_per_tick,
-        base->heal_per_tick,
-        base->rage_cap,
-        (uint32_t)base->action_cd_frames,
-        BATTLE_DEFAULT_DODGE_PERCENT,
-        BATTLE_DEFAULT_WARNING_PERCENT,
-        BATTLE_DEFAULT_COUNTER_PERCENT
-    };
-
-    return fighter;
-}
-
 static BattleSetup debugBattleSetup(uint8_t crisis, bool debug_ai)
 {
     BattleSetup setup;
@@ -44,7 +26,7 @@ static BattleSetup debugBattleSetup(uint8_t crisis, bool debug_ai)
     setup.player_cat = CAT_ORANGE;
     setup.enemy_cat = CAT_TABBY;
     setup.player = fighterSpecForCat(setup.player_cat);
-    setup.enemy = fighterSpecForCat(setup.enemy_cat);
+    setup.enemy = fighterSpecForCatAtCrisis(setup.enemy_cat, crisis);
     setup.crisis = crisis;
     setup.seed = UINT32_C(0x4A694D69);
     setup.debug_ai = debug_ai;

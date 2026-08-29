@@ -12,8 +12,22 @@ void catSelectionInit(CatSelectionSession *session, CatId player,
     }
     session->player_cat = (unsigned int)player < CAT_COUNT ? player : CAT_ORANGE;
     session->enemy_cat = CAT_ORANGE;
+    session->crisis = 1u;
+    session->crisis_valid = false;
     session->enemy_valid = false;
     battleRngSeed(&session->selection_rng, seed);
+}
+
+void catSelectionSetCrisis(CatSelectionSession *session, uint8_t crisis)
+{
+    if (session == NULL) {
+        return;
+    }
+    if (!session->crisis_valid || session->crisis != crisis) {
+        session->crisis = crisis;
+        session->crisis_valid = true;
+        session->enemy_valid = false;
+    }
 }
 
 void catSelectionSetPlayer(CatSelectionSession *session, CatId player)

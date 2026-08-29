@@ -17,18 +17,28 @@ int main(void)
 
     catSelectionInit(&session, CAT_MAODIE, UINT32_C(0x12345678));
     assert(session.player_cat == CAT_MAODIE);
+    assert(!session.crisis_valid);
     assert(!session.enemy_valid);
+    catSelectionSetCrisis(&session, 3u);
+    assert(session.crisis_valid && session.crisis == 3u);
     first = catSelectionEnsureEnemy(&session);
     assert((unsigned int)first < CAT_COUNT);
     assert(catSelectionEnsureEnemy(&session) == first);
     catSelectionSetPlayer(&session, CAT_MAODIE);
     assert(session.enemy_valid);
+    catSelectionSetCrisis(&session, 3u);
+    assert(session.enemy_valid);
+    catSelectionSetCrisis(&session, 4u);
+    assert(!session.enemy_valid);
+    first = catSelectionEnsureEnemy(&session);
+    assert(catSelectionEnsureEnemy(&session) == first);
     catSelectionSetPlayer(&session, CAT_CHOUJU);
     assert(!session.enemy_valid);
     (void)catSelectionEnsureEnemy(&session);
     catSelectionFinishBattle(&session);
     assert(!session.enemy_valid);
     assert(session.player_cat == CAT_CHOUJU);
+    assert(session.crisis_valid && session.crisis == 4u);
 
     assert(catSelectorInit(&player, false, CAT_CHOICE_ORANGE));
     assert(catSelectorCount(&player) == CAT_COUNT);

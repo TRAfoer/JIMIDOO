@@ -22,6 +22,10 @@ const char *const text_table_en[TEXT_COUNT] = {
     [TEXT_MENU_SETTINGS] = "Settings",
     [TEXT_MENU_CREDITS] = "Credits",
     [TEXT_MENU_BACK] = "Back",
+    [TEXT_MENU_CONFIRM] = "Confirm",
+    [TEXT_SELECT_CAT_TITLE] = "Choose Your Cat",
+    [TEXT_LABEL_PLAYER] = "Player",
+    [TEXT_CHOICE_RANDOM] = "Random",
 
     [TEXT_SETTINGS_TITLE] = "Settings",
     [TEXT_SETTINGS_LANGUAGE] = "Language",
@@ -70,6 +74,10 @@ const char *const text_table_en[TEXT_COUNT] = {
     [TEXT_STATUS_DODGED] = "Dodged",
     [TEXT_STATUS_COUNTERED] = "Countered",
     [TEXT_STATUS_WARNING] = "Warning",
+    [TEXT_STATUS_ATTACK] = "Attack",
+    [TEXT_STATUS_RAGE_GAIN] = "Rage Gain",
+    [TEXT_STATUS_HEAL_RATE] = "Healing",
+    [TEXT_STATUS_RAGE_CAP] = "Rage Cap",
 
     [TEXT_RULES_TITLE] = "Battle Rules",
     [TEXT_RULES_SCRATCH] = "Scratch deals damage",

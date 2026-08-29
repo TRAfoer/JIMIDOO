@@ -22,6 +22,10 @@ const char *const text_table_zh_cn[TEXT_COUNT] = {
     [TEXT_MENU_SETTINGS] = "设置",
     [TEXT_MENU_CREDITS] = "制作人员",
     [TEXT_MENU_BACK] = "返回",
+    [TEXT_MENU_CONFIRM] = "确认",
+    [TEXT_SELECT_CAT_TITLE] = "选择玩家猫",
+    [TEXT_LABEL_PLAYER] = "玩家",
+    [TEXT_CHOICE_RANDOM] = "随机",
 
     [TEXT_SETTINGS_TITLE] = "设置",
     [TEXT_SETTINGS_LANGUAGE] = "语言",
@@ -70,6 +74,10 @@ const char *const text_table_zh_cn[TEXT_COUNT] = {
     [TEXT_STATUS_DODGED] = "闪避成功",
     [TEXT_STATUS_COUNTERED] = "反制成功",
     [TEXT_STATUS_WARNING] = "危险预警",
+    [TEXT_STATUS_ATTACK] = "攻击",
+    [TEXT_STATUS_RAGE_GAIN] = "攒怒",
+    [TEXT_STATUS_HEAL_RATE] = "回血",
+    [TEXT_STATUS_RAGE_CAP] = "怒气上限",
 
     [TEXT_RULES_TITLE] = "战斗规则",
     [TEXT_RULES_SCRATCH] = "抓挠造成伤害",

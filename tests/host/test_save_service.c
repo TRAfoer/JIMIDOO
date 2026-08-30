@@ -7,6 +7,11 @@
 
 static const char *fixture_root = "save_service_fixture";
 
+typedef struct RenameFailure {
+    const char *blocked_from_suffix;
+    const char *blocked_to_suffix;
+} RenameFailure;
+
 static void fixturePath(char *path, size_t capacity, const char *name)
 {
     int written = snprintf(path, capacity, "%s/%s", fixture_root, name);
@@ -16,7 +21,8 @@ static void fixturePath(char *path, size_t capacity, const char *name)
 static void cleanupFixture(void)
 {
     static const char *names[] = {
-        "PussiFight.sav", "PussiFight.tmp", "PussiFight.bak"
+        "PussiFight.sav", "PussiFight.tmp", "PussiFight.bak",
+        "PussiFight.old"
     };
     char path[SAVE_PATH_CAPACITY];
     size_t i;
@@ -26,6 +32,37 @@ static void cleanupFixture(void)
         (void)_rmdir(path);
     }
     (void)_rmdir(fixture_root);
+}
+
+static bool hasSuffix(const char *text, const char *suffix)
+{
+    size_t text_length = strlen(text);
+    size_t suffix_length = strlen(suffix);
+    return text_length >= suffix_length &&
+           strcmp(text + text_length - suffix_length, suffix) == 0;
+}
+
+static int failSelectedRename(const char *from, const char *to,
+                              void *context)
+{
+    const RenameFailure *failure = (const RenameFailure *)context;
+    if (hasSuffix(from, failure->blocked_from_suffix) &&
+        hasSuffix(to, failure->blocked_to_suffix)) {
+        return -1;
+    }
+    return rename(from, to);
+}
+
+static int failFinalAndRollbackRename(const char *from, const char *to,
+                                      void *context)
+{
+    (void)context;
+    if (hasSuffix(to, "PussiFight.sav") &&
+        (hasSuffix(from, "PussiFight.tmp") ||
+         hasSuffix(from, "PussiFight.old"))) {
+        return -1;
+    }
+    return rename(from, to);
 }
 
 static bool rootProbe(const char *root, void *context)
@@ -128,11 +165,93 @@ static void testUnavailableStorageDefaults(void)
     assert(!saveStore(&storage, &loaded));
 }
 
+static void testFinalRenameFailurePreservesValidBackup(void)
+{
+    SaveStorage storage;
+    GameSaveData backup_data;
+    GameSaveData corrupt_main_data;
+    GameSaveData changed;
+    GameSaveData loaded;
+    RenameFailure failure = {"PussiFight.tmp", "PussiFight.sav"};
+
+    cleanupFixture();
+    assert(_mkdir(fixture_root) == 0);
+    assert(saveStorageUseRoot(&storage, fixture_root));
+    saveDataInit(&backup_data);
+    backup_data.progression.status = 9u;
+    assert(saveStore(&storage, &backup_data));
+    corrupt_main_data = backup_data;
+    corrupt_main_data.progression.status = 14u;
+    assert(saveStore(&storage, &corrupt_main_data));
+    corruptMainFile();
+    assert(saveLoad(&storage, &loaded) == SAVE_LOAD_BACKUP);
+    assert(loaded.progression.status == 9u);
+
+    saveStorageSetRename(&storage, failSelectedRename, &failure);
+    changed = backup_data;
+    changed.progression.status = 99u;
+    assert(!saveStore(&storage, &changed));
+    assert(saveLoad(&storage, &loaded) == SAVE_LOAD_BACKUP);
+    assert(loaded.progression.status == 9u);
+    cleanupFixture();
+}
+
+static void testBackupRefreshFailureLeavesRecoverableOldSave(void)
+{
+    SaveStorage storage;
+    GameSaveData first;
+    GameSaveData second;
+    GameSaveData loaded;
+    RenameFailure failure = {"PussiFight.old", "PussiFight.bak"};
+
+    cleanupFixture();
+    assert(_mkdir(fixture_root) == 0);
+    assert(saveStorageUseRoot(&storage, fixture_root));
+    saveDataInit(&first);
+    first.progression.status = 31u;
+    assert(saveStore(&storage, &first));
+    second = first;
+    second.progression.status = 32u;
+    saveStorageSetRename(&storage, failSelectedRename, &failure);
+    assert(!saveStore(&storage, &second));
+    assert(saveLoad(&storage, &loaded) == SAVE_LOAD_MAIN);
+    assert(loaded.progression.status == 32u);
+    corruptMainFile();
+    assert(saveLoad(&storage, &loaded) == SAVE_LOAD_BACKUP);
+    assert(loaded.progression.status == 31u);
+    cleanupFixture();
+}
+
+static void testInterruptedRotationLoadsOldWithoutBackup(void)
+{
+    SaveStorage storage;
+    GameSaveData saved;
+    GameSaveData changed;
+    GameSaveData loaded;
+
+    cleanupFixture();
+    assert(_mkdir(fixture_root) == 0);
+    assert(saveStorageUseRoot(&storage, fixture_root));
+    saveDataInit(&saved);
+    saved.progression.status = 44u;
+    assert(saveStore(&storage, &saved));
+    saveStorageSetRename(&storage, failFinalAndRollbackRename, NULL);
+    changed = saved;
+    changed.progression.status = 45u;
+    assert(!saveStore(&storage, &changed));
+    assert(saveLoad(&storage, &loaded) == SAVE_LOAD_BACKUP);
+    assert(loaded.progression.status == 44u);
+    cleanupFixture();
+}
+
 int main(void)
 {
     testRootSelectionOrder();
     testMainBackupAndDefaultRecovery();
     testFailedTempWritePreservesMain();
+    testFinalRenameFailurePreservesValidBackup();
+    testBackupRefreshFailureLeavesRecoverableOldSave();
+    testInterruptedRotationLoadsOldWithoutBackup();
     testUnavailableStorageDefaults();
     return 0;
 }

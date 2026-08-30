@@ -37,10 +37,20 @@ int main(void)
     debugSceneApplyCommand(&state, DEBUG_COMMAND_PREVIOUS);
     assert(catSelectorChoice(&state.enemy_selector) == CAT_CHOICE_RANDOM);
 
+    state.player_status = 37u;
     debugSceneApplyTouch(&state, 20, 16);
+    assert(state.player_status == 37u);
+    debugSceneApplyTouch(&state, DEBUG_NUMERIC_LEFT_X + 4, 16);
     assert(state.row == DEBUG_ROW_PLAYER_STATUS);
-    debugSceneApplyTouch(&state, 20, 48);
+    assert(state.player_status == 36u);
+    debugSceneApplyTouch(&state, DEBUG_NUMERIC_RIGHT_X + 4, 16);
+    assert(state.player_status == 37u);
+    state.crisis = 5u;
+    debugSceneApplyTouch(&state, DEBUG_NUMERIC_LEFT_X + 4, 48);
     assert(state.row == DEBUG_ROW_CRISIS);
+    assert(state.crisis == 4u);
+    debugSceneApplyTouch(&state, DEBUG_NUMERIC_RIGHT_X + 4, 48);
+    assert(state.crisis == 5u);
     debugSceneApplyTouch(&state, 128, 80);
     assert(state.row == DEBUG_ROW_PLAYER);
     debugSceneApplyTouch(&state, 128, 112);

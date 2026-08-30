@@ -82,8 +82,24 @@ void debugSceneApplyTouch(DebugSceneState *state, int x, int y)
     ChoiceSelectorView view;
     ChoiceSelectorViewCommand command;
     if (state == NULL || x < 0 || x >= 256 || y < 0 || y >= 128) return;
-    if (y < 32) { state->row = DEBUG_ROW_PLAYER_STATUS; return; }
-    if (y < 64) { state->row = DEBUG_ROW_CRISIS; return; }
+    if (y < 32) {
+        state->row = DEBUG_ROW_PLAYER_STATUS;
+        if (x >= DEBUG_NUMERIC_LEFT_TOUCH_MIN &&
+            x < DEBUG_NUMERIC_LEFT_TOUCH_MAX)
+            debugSceneApplyCommand(state, DEBUG_COMMAND_PREVIOUS);
+        if (x >= DEBUG_NUMERIC_RIGHT_TOUCH_MIN)
+            debugSceneApplyCommand(state, DEBUG_COMMAND_NEXT);
+        return;
+    }
+    if (y < 64) {
+        state->row = DEBUG_ROW_CRISIS;
+        if (x >= DEBUG_NUMERIC_LEFT_TOUCH_MIN &&
+            x < DEBUG_NUMERIC_LEFT_TOUCH_MAX)
+            debugSceneApplyCommand(state, DEBUG_COMMAND_PREVIOUS);
+        if (x >= DEBUG_NUMERIC_RIGHT_TOUCH_MIN)
+            debugSceneApplyCommand(state, DEBUG_COMMAND_NEXT);
+        return;
+    }
     if (y < 96) { state->row = DEBUG_ROW_PLAYER; view = (ChoiceSelectorView){8,68,240,28}; }
     else { state->row = DEBUG_ROW_ENEMY; view = (ChoiceSelectorView){8,100,240,28}; }
     command = choiceSelectorViewTouchCommandAt(&view, x, y);

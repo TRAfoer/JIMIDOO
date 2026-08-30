@@ -11,6 +11,7 @@ static unsigned int loads;
 static unsigned int draws;
 static unsigned int flips;
 static unsigned int top_lines;
+static bool checking_buff_rows;
 
 int fontTextWidth(const char *text, unsigned int scale)
 { (void)scale; return (int)strlen(text) * 4; }
@@ -35,7 +36,11 @@ void graphicsTextDrawSub(int x, int y, unsigned int scale, uint16_t color,
 { assert(x >= 0 && x < 256 && y >= 0 && y < 192); (void)scale; (void)color; (void)text; }
 void graphicsTextDrawTop(int x, int y, unsigned int scale, uint16_t color,
                          const char *text)
-{ assert(x >= 0 && x < 256 && y >= 0 && y < 192); (void)scale; (void)color; (void)text; ++top_lines; }
+{
+    assert(x >= 0 && x < 256 && y >= 0 && y < 192);
+    if (checking_buff_rows && y >= 30) assert(x == 6);
+    (void)scale; (void)color; (void)text; ++top_lines;
+}
 
 int main(void)
 {
@@ -62,7 +67,9 @@ int main(void)
     overview_lines = top_lines;
     assert(loads == 2u && draws == 2u && flips == 1u);
     assert(overview_lines >= 12u);
+    checking_buff_rows = true;
     prebattleSceneDraw(&context, PREBATTLE_VIEW_PLAYER_BUFFS, true, false);
+    checking_buff_rows = false;
     assert(top_lines >= overview_lines + 8u);
     prebattleSceneDraw(&context, PREBATTLE_VIEW_ENEMY_GROWTH, true, true);
     assert(top_lines > overview_lines + 8u);

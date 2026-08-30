@@ -8,6 +8,15 @@
 #include "cat_selector.h"
 #include "progression.h"
 
+enum {
+    DEBUG_NUMERIC_LEFT_X = 170,
+    DEBUG_NUMERIC_VALUE_X = 198,
+    DEBUG_NUMERIC_RIGHT_X = 236,
+    DEBUG_NUMERIC_LEFT_TOUCH_MIN = 160,
+    DEBUG_NUMERIC_LEFT_TOUCH_MAX = 192,
+    DEBUG_NUMERIC_RIGHT_TOUCH_MIN = 224
+};
+
 typedef enum DebugSceneRow {
     DEBUG_ROW_PLAYER_STATUS,
     DEBUG_ROW_CRISIS,

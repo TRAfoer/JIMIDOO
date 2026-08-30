@@ -34,44 +34,18 @@ static void drawFighter(int x, int y, CatId cat, const FighterSpec *spec)
     graphicsTextDrawTop(x, y + 67, FONT_SCALE_HALF, RGB15(31, 29, 23), line);
 }
 
-static int buffEffect(const PrebattleContext *context, BuffId buff)
-{
-    FighterSpec base = fighterSpecForCat(context->selection->player_cat);
-    switch (buff) {
-        case BUFF_STRONG: return context->player_spec.max_hp - base.max_hp;
-        case BUFF_FIERCE: return context->player_spec.attack - base.attack;
-        case BUFF_AGILE:
-            return (int)base.action_cd_frames -
-                   (int)context->player_spec.action_cd_frames;
-        case BUFF_LOUD_VOICE:
-            return context->player_spec.rage_per_tick - base.rage_per_tick;
-        case BUFF_GUM_EXPERT:
-            return context->player_spec.heal_per_tick - base.heal_per_tick;
-        case BUFF_DODGE:
-            return context->player_spec.dodge_percent - base.dodge_percent;
-        case BUFF_DANGER_SENSE:
-            return context->player_spec.warning_percent - base.warning_percent;
-        case BUFF_RAGE_CAPACITY:
-            return context->player_spec.rage_cap - base.rage_cap;
-        default: return 0;
-    }
-}
-
 static void drawPlayerBuffs(const PrebattleContext *context)
 {
     unsigned int i;
-    const uint32_t *layers =
-        context->progression->layers[context->selection->player_cat];
     graphicsTextDrawTop(76, 8, FONT_SCALE_ONE, RGB15(31, 22, 5),
                         textGet(TEXT_PLAYER_BUFFS));
     for (i = 0u; i < BUFF_COUNT; ++i) {
-        char line[64];
-        int x = i < 4u ? 6 : 132;
-        int y = 44 + (int)(i % 4u) * 32;
-        snprintf(line, sizeof(line), "%s %s%lu +%d",
-                 textGet(TEXT_BUFF_NAME(i)), textGet(TEXT_BUFF_LEVEL),
-                 (unsigned long)layers[i], buffEffect(context, (BuffId)i));
-        graphicsTextDrawTop(x, y, FONT_SCALE_HALF, RGB15(31, 29, 23), line);
+        char line[96];
+        int y = 30 + (int)i * 19;
+        if (prebattleFormatBuffLine(line, sizeof(line), context, (BuffId)i)) {
+            graphicsTextDrawTop(6, y, FONT_SCALE_HALF,
+                                RGB15(31, 29, 23), line);
+        }
     }
 }
 

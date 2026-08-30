@@ -8,6 +8,12 @@
 #include <nds.h>
 #endif
 
+static int platformRename(const char *from, const char *to, void *context)
+{
+    (void)context;
+    return rename(from, to);
+}
+
 static bool buildPath(const SaveStorage *storage, const char *name,
                       char *path, size_t capacity)
 {
@@ -28,6 +34,8 @@ bool saveStorageUseRoot(SaveStorage *storage, const char *root)
     }
     storage->root[0] = '\0';
     storage->available = false;
+    storage->rename_file = platformRename;
+    storage->rename_context = NULL;
     length = strlen(root);
     if (length == 0u || length + 2u > sizeof(storage->root)) {
         return false;
@@ -41,6 +49,16 @@ bool saveStorageUseRoot(SaveStorage *storage, const char *root)
     return true;
 }
 
+void saveStorageSetRename(SaveStorage *storage, SaveRenameFile rename_file,
+                          void *context)
+{
+    if (storage == NULL) {
+        return;
+    }
+    storage->rename_file = rename_file != NULL ? rename_file : platformRename;
+    storage->rename_context = context;
+}
+
 bool saveStorageProbe(SaveStorage *storage, bool dsi_mode,
                       SaveRootProbe probe, void *context)
 {
@@ -49,6 +67,8 @@ bool saveStorageProbe(SaveStorage *storage, bool dsi_mode,
     }
     storage->root[0] = '\0';
     storage->available = false;
+    storage->rename_file = platformRename;
+    storage->rename_context = NULL;
     if (dsi_mode && probe("sd:/", context)) {
         return saveStorageUseRoot(storage, "sd:/");
     }
@@ -90,6 +110,8 @@ bool saveStorageInit(SaveStorage *storage)
     if (!fatInitDefault()) {
         storage->root[0] = '\0';
         storage->available = false;
+        storage->rename_file = platformRename;
+        storage->rename_context = NULL;
         return false;
     }
     return saveStorageProbe(storage, isDSiMode(), platformRootWritable, NULL);
@@ -125,6 +147,7 @@ SaveLoadResult saveLoad(const SaveStorage *storage, GameSaveData *data)
 {
     char main_path[SAVE_PATH_CAPACITY];
     char backup_path[SAVE_PATH_CAPACITY];
+    char old_path[SAVE_PATH_CAPACITY];
     if (data == NULL) {
         return SAVE_LOAD_DEFAULTED;
     }
@@ -135,13 +158,18 @@ SaveLoadResult saveLoad(const SaveStorage *storage, GameSaveData *data)
     if (!buildPath(storage, "PussiFight.sav", main_path,
                    sizeof(main_path)) ||
         !buildPath(storage, "PussiFight.bak", backup_path,
-                   sizeof(backup_path))) {
+                   sizeof(backup_path)) ||
+        !buildPath(storage, "PussiFight.old", old_path,
+                   sizeof(old_path))) {
         return SAVE_LOAD_DEFAULTED;
     }
     if (readSaveFile(main_path, data)) {
         return SAVE_LOAD_MAIN;
     }
     if (readSaveFile(backup_path, data)) {
+        return SAVE_LOAD_BACKUP;
+    }
+    if (readSaveFile(old_path, data)) {
         return SAVE_LOAD_BACKUP;
     }
     saveDataInit(data);
@@ -185,7 +213,13 @@ bool saveStore(const SaveStorage *storage, const GameSaveData *data)
     char main_path[SAVE_PATH_CAPACITY];
     char temp_path[SAVE_PATH_CAPACITY];
     char backup_path[SAVE_PATH_CAPACITY];
+    char old_path[SAVE_PATH_CAPACITY];
     bool had_main;
+    bool old_is_valid = false;
+    bool backup_is_valid = false;
+    GameSaveData old_data;
+    GameSaveData recovery_data;
+    SaveRenameFile rename_file;
 
     if (storage == NULL || !storage->available || data == NULL ||
         !buildPath(storage, "PussiFight.sav", main_path,
@@ -194,22 +228,54 @@ bool saveStore(const SaveStorage *storage, const GameSaveData *data)
                    sizeof(temp_path)) ||
         !buildPath(storage, "PussiFight.bak", backup_path,
                    sizeof(backup_path)) ||
+        !buildPath(storage, "PussiFight.old", old_path,
+                   sizeof(old_path)) ||
         !writeTempFile(temp_path, data)) {
         return false;
     }
+    rename_file = storage->rename_file != NULL ? storage->rename_file :
+                                                  platformRename;
     had_main = fileExists(main_path);
-    if (had_main) {
+    old_is_valid = readSaveFile(old_path, &recovery_data);
+    backup_is_valid = readSaveFile(backup_path, &recovery_data);
+    if (old_is_valid && !backup_is_valid) {
         (void)remove(backup_path);
-        if (rename(main_path, backup_path) != 0) {
+        if (rename_file(old_path, backup_path,
+                        storage->rename_context) != 0) {
+            (void)remove(temp_path);
+            return false;
+        }
+    } else {
+        (void)remove(old_path);
+    }
+    if (had_main) {
+        if (rename_file(main_path, old_path,
+                        storage->rename_context) != 0) {
             (void)remove(temp_path);
             return false;
         }
     }
-    if (rename(temp_path, main_path) != 0) {
+    if (rename_file(temp_path, main_path,
+                    storage->rename_context) != 0) {
         if (had_main) {
-            (void)rename(backup_path, main_path);
+            (void)rename_file(old_path, main_path,
+                              storage->rename_context);
         }
         (void)remove(temp_path);
+        return false;
+    }
+
+    if (!had_main) {
+        return true;
+    }
+    old_is_valid = readSaveFile(old_path, &old_data);
+    if (!old_is_valid) {
+        (void)remove(old_path);
+        return true;
+    }
+    (void)remove(backup_path);
+    if (rename_file(old_path, backup_path,
+                    storage->rename_context) != 0) {
         return false;
     }
     return true;

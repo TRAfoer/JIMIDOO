@@ -19,9 +19,14 @@ typedef struct GameSaveData {
     uint8_t audio_enabled;
 } GameSaveData;
 
+typedef int (*SaveRenameFile)(const char *from, const char *to,
+                              void *context);
+
 typedef struct SaveStorage {
     char root[SAVE_PATH_CAPACITY];
     bool available;
+    SaveRenameFile rename_file;
+    void *rename_context;
 } SaveStorage;
 
 typedef bool (*SaveRootProbe)(const char *root, void *context);
@@ -46,6 +51,8 @@ bool saveEncode(const GameSaveData *data, uint8_t *bytes, size_t size);
 SaveDecodeResult saveDecode(const uint8_t *bytes, size_t size,
                             GameSaveData *data);
 bool saveStorageUseRoot(SaveStorage *storage, const char *root);
+void saveStorageSetRename(SaveStorage *storage, SaveRenameFile rename_file,
+                          void *context);
 bool saveStorageProbe(SaveStorage *storage, bool dsi_mode,
                       SaveRootProbe probe, void *context);
 bool saveStorageInit(SaveStorage *storage);

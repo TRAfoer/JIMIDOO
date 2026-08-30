@@ -52,25 +52,35 @@ bool debugScenePrepare(const DebugSceneState *state)
 
 static void drawLower(const DebugSceneState *state)
 {
-    char player_status[24];
-    char crisis[24];
+    char player_status[8];
+    char crisis[8];
     char rewards[48];
     ChoiceSelectorView player = {8, 68, 240, 28};
     ChoiceSelectorView enemy = {8, 100, 240, 28};
-    snprintf(player_status, sizeof(player_status), "<  %u  >",
+    snprintf(player_status, sizeof(player_status), "%u",
              (unsigned int)state->player_status);
-    snprintf(crisis, sizeof(crisis), "<  %u  >", (unsigned int)state->crisis);
+    snprintf(crisis, sizeof(crisis), "%u", (unsigned int)state->crisis);
     snprintf(rewards, sizeof(rewards), "%s %u", textGet(TEXT_REWARD_COUNT),
              (unsigned int)debugSceneRewardCount(state));
     graphicsSubClear(RGB15(3, 4, 6));
     graphicsSubFillRect(8, 4, 240, 28,
                         state->row == DEBUG_ROW_PLAYER_STATUS ? RGB15(7,20,20) : RGB15(7,9,13));
     graphicsTextDrawSub(16, 12, FONT_SCALE_HALF, RGB15(31,29,23), textGet(TEXT_STATUS_GLOBAL_STATUS));
-    graphicsTextDrawSub(170, 12, FONT_SCALE_HALF, RGB15(31,22,5), player_status);
+    graphicsTextDrawSub(DEBUG_NUMERIC_LEFT_X, 12, FONT_SCALE_HALF,
+                        RGB15(31,22,5), "<");
+    graphicsTextDrawSub(DEBUG_NUMERIC_VALUE_X, 12, FONT_SCALE_HALF,
+                        RGB15(31,22,5), player_status);
+    graphicsTextDrawSub(DEBUG_NUMERIC_RIGHT_X, 12, FONT_SCALE_HALF,
+                        RGB15(31,22,5), ">");
     graphicsSubFillRect(8, 36, 240, 28,
                         state->row == DEBUG_ROW_CRISIS ? RGB15(7,20,20) : RGB15(7,9,13));
     graphicsTextDrawSub(16, 44, FONT_SCALE_HALF, RGB15(31,29,23), textGet(TEXT_PREBATTLE_CRISIS));
-    graphicsTextDrawSub(170, 44, FONT_SCALE_HALF, RGB15(31,22,5), crisis);
+    graphicsTextDrawSub(DEBUG_NUMERIC_LEFT_X, 44, FONT_SCALE_HALF,
+                        RGB15(31,22,5), "<");
+    graphicsTextDrawSub(DEBUG_NUMERIC_VALUE_X, 44, FONT_SCALE_HALF,
+                        RGB15(31,22,5), crisis);
+    graphicsTextDrawSub(DEBUG_NUMERIC_RIGHT_X, 44, FONT_SCALE_HALF,
+                        RGB15(31,22,5), ">");
     choiceSelectorViewDraw(&player, choiceLabel(catSelectorChoice(&state->player_selector)),
                            state->row == DEBUG_ROW_PLAYER);
     choiceSelectorViewDraw(&enemy, choiceLabel(catSelectorChoice(&state->enemy_selector)),

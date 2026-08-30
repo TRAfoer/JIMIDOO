@@ -78,6 +78,8 @@ static bool runRewardChoices(GameSaveData *save,
                                player_cat, index)) {
             return false;
         }
+        buffSelectSceneDrawSaving();
+        swiWaitForVBlank();
         storeProgress(storage, save, save_warning);
     }
     return true;

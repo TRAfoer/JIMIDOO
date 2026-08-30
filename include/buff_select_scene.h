@@ -32,6 +32,7 @@ bool buffSelectResolve(const BuffSelectState *state,
 void buffSelectSceneDraw(const BuffSelectState *state,
                          const BuffRewardState *reward,
                          bool redraw_subscreen, bool save_warning);
+void buffSelectSceneDrawSaving(void);
 BuffSelectSceneResult buffSelectSceneRun(const BuffRewardState *reward,
                                          bool save_warning,
                                          BuffId *selected);

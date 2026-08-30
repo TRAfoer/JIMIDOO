@@ -60,3 +60,14 @@ void buffSelectSceneDraw(const BuffSelectState *state,
                         textGet(TEXT_BUFF_NAME(reward->choice[state->selected])));
     graphicsFrameEnd();
 }
+
+void buffSelectSceneDrawSaving(void)
+{
+    const char *saving = textGet(TEXT_STATUS_SAVING);
+    uint16_t cream = RGB15(31, 29, 23);
+    uint16_t gold = RGB15(31, 22, 5);
+    graphicsSubFillRect(30, 66, 196, 60, gold);
+    graphicsSubFillRect(32, 68, 192, 56, RGB15(3, 4, 6));
+    graphicsTextDrawSub(centered(saving, FONT_SCALE_HALF), 91,
+                        FONT_SCALE_HALF, cream, saving);
+}

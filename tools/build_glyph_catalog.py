@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Build deterministic complete-glyph and bootstrap font assets for JiMiDoo.
+
+The catalog index uses little-endian records with the corrected exact format
+``<IIHHBBbbbB``.  Its 18-byte records deliberately avoid native alignment so
+the ROM loader can use the same packed layout on every host.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import struct
+
+from fontTools.ttLib import TTFont
+from PIL import Image, ImageDraw, ImageFont
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_FONT = ROOT / "assets_src" / "fonts" / "FZG_CN.ttf"
+DEFAULT_INDEX = ROOT / "nitrofs" / "fonts" / "jimidou_glyph_catalog.index.bin"
+DEFAULT_DATA = ROOT / "nitrofs" / "fonts" / "jimidou_glyph_catalog.data.bin"
+DEFAULT_FORMAT_HEADER = ROOT / "include" / "generated" / "jimidou_glyph_format.h"
+DEFAULT_BOOTSTRAP_IMAGE = ROOT / "nitrofs" / "fonts" / "jimidou_bootstrap_font.a5i3.bin"
+DEFAULT_BOOTSTRAP_HEADER = ROOT / "include" / "generated" / "jimidou_bootstrap_font.h"
+
+JIMIDOO_GLYPH_MAGIC = b"JGC1"
+JIMIDOO_GLYPH_VERSION = 1
+JIMIDOO_GLYPH_RECORD_FORMAT = "<IIHHBBbbbB"
+JIMIDOO_GLYPH_RECORD_SIZE = struct.calcsize(JIMIDOO_GLYPH_RECORD_FORMAT)
+INDEX_HEADER_FORMAT = "<4sHHHHII"
+INDEX_HEADER = struct.Struct(INDEX_HEADER_FORMAT)
+RECORD = struct.Struct(JIMIDOO_GLYPH_RECORD_FORMAT)
+BUCKET_COUNT = 0x1100
+FLAG_EMPTY = 0x01
+BOOTSTRAP_WIDTH = 256
+BOOTSTRAP_HEIGHT = 256
+BOOTSTRAP_COLUMNS = 16
+BOOTSTRAP_CELL_WIDTH = BOOTSTRAP_WIDTH // BOOTSTRAP_COLUMNS
+BOOTSTRAP_CELL_HEIGHT = 24
+BOOTSTRAP_CODEPOINTS = tuple(range(0x20, 0x7F))
+
+assert RECORD.size == 18, "catalog record layout must be exactly 18 bytes"
+assert INDEX_HEADER.size == 20, "catalog index header layout must be fixed"
+
+
+def complete_codepoints(font_path: Path) -> list[int]:
+    """Return every valid Unicode scalar mapped by the source font, sorted."""
+    cmap = TTFont(font_path, recalcTimestamp=False).getBestCmap() or {}
+    return sorted(
+        codepoint
+        for codepoint in cmap
+        if 0 <= codepoint <= 0x10FFFF and not 0xD800 <= codepoint <= 0xDFFF
+    )
+
+
+def _glyph_raster(font: ImageFont.FreeTypeFont, codepoint: int) -> tuple[bytes, int, int, int, int, int, int]:
+    character = chr(codepoint)
+    left, top, right, bottom = font.getbbox(character)
+    width = max(right - left, 0)
+    height = max(bottom - top, 0)
+    advance = int(round(font.getlength(character)))
+    for name, value, lower, upper in (
+        ("width", width, 0, 0xFF),
+        ("height", height, 0, 0xFF),
+        ("advance", advance, -0x80, 0x7F),
+        ("bearing_x", left, -0x80, 0x7F),
+        ("bearing_y", top, -0x80, 0x7F),
+    ):
+        if not lower <= value <= upper:
+            raise ValueError(f"U+{codepoint:04X} {name} cannot fit catalog record: {value}")
+    if not width or not height:
+        return b"", width, height, advance, left, top, FLAG_EMPTY
+
+    bitmap = Image.new("L", (width, height), 0)
+    ImageDraw.Draw(bitmap).text((-left, -top), character, font=font, fill=255)
+    coverage = bitmap.tobytes()
+    packed = bytearray((len(coverage) + 1) // 2)
+    nonempty = False
+    for index, alpha in enumerate(coverage):
+        nibble = (alpha * 15 + 127) // 255
+        nonempty |= bool(nibble)
+        packed[index // 2] |= nibble << (4 if index % 2 == 0 else 0)
+    return bytes(packed), width, height, advance, left, top, 0 if nonempty else FLAG_EMPTY
+
+
+def build_catalog(font_path: Path, index_path: Path, data_path: Path, pixel_size: int = 24) -> None:
+    """Rasterize every cmap glyph into a sorted, bucket-addressable binary catalog."""
+    if pixel_size <= 0:
+        raise ValueError("pixel size must be positive")
+    codepoints = complete_codepoints(font_path)
+    if not codepoints:
+        raise ValueError(f"font has no valid Unicode cmap entries: {font_path}")
+    font = ImageFont.truetype(str(font_path), pixel_size)
+    payload = bytearray()
+    records: list[bytes] = []
+    bucket_ends = [0] * (BUCKET_COUNT + 1)
+    current_bucket = 0
+    for record_index, codepoint in enumerate(codepoints):
+        bucket = codepoint >> 8
+        while current_bucket <= bucket:
+            bucket_ends[current_bucket] = record_index
+            current_bucket += 1
+        bitmap, width, height, advance, bearing_x, bearing_y, flags = _glyph_raster(font, codepoint)
+        if len(bitmap) > 0xFFFF:
+            raise ValueError(f"U+{codepoint:04X} raster data cannot fit catalog record")
+        records.append(
+            RECORD.pack(
+                codepoint,
+                len(payload),
+                len(bitmap),
+                bucket,
+                width,
+                height,
+                advance,
+                bearing_x,
+                bearing_y,
+                flags,
+            )
+        )
+        payload.extend(bitmap)
+    while current_bucket <= BUCKET_COUNT:
+        bucket_ends[current_bucket] = len(records)
+        current_bucket += 1
+
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    data_path.parent.mkdir(parents=True, exist_ok=True)
+    index = bytearray(
+        INDEX_HEADER.pack(
+            JIMIDOO_GLYPH_MAGIC,
+            JIMIDOO_GLYPH_VERSION,
+            INDEX_HEADER.size,
+            pixel_size,
+            RECORD.size,
+            len(records),
+            BUCKET_COUNT,
+        )
+    )
+    index.extend(struct.pack(f"<{len(bucket_ends)}I", *bucket_ends))
+    index.extend(b"".join(records))
+    index_path.write_bytes(index)
+    data_path.write_bytes(payload)
+
+
+def _a5i3(alpha: int) -> int:
+    if alpha == 0:
+        return 0
+    return (max(1, (alpha * 31 + 127) // 255) << 3) | 1
+
+
+def build_bootstrap(font_path: Path, image_path: Path, header_path: Path, pixel_size: int = 24) -> None:
+    """Build the small ASCII A5I3 atlas used before the catalog is available."""
+    cmap = TTFont(font_path, recalcTimestamp=False).getBestCmap() or {}
+    missing = [codepoint for codepoint in BOOTSTRAP_CODEPOINTS if codepoint not in cmap]
+    if missing:
+        raise ValueError("font lacks bootstrap glyphs: " + ", ".join(f"U+{value:04X}" for value in missing))
+    if pixel_size <= 0 or pixel_size > BOOTSTRAP_CELL_HEIGHT:
+        raise ValueError(f"bootstrap pixel size must be in 1..{BOOTSTRAP_CELL_HEIGHT}")
+    font = ImageFont.truetype(str(font_path), pixel_size)
+    atlas = Image.new("L", (BOOTSTRAP_WIDTH, BOOTSTRAP_HEIGHT), 0)
+    draw = ImageDraw.Draw(atlas)
+    metrics: list[tuple[int, int, int, int, int, int, int, int]] = []
+    for index, codepoint in enumerate(BOOTSTRAP_CODEPOINTS):
+        left, top, right, bottom = font.getbbox(chr(codepoint))
+        width, height = max(right - left, 0), max(bottom - top, 0)
+        column, row = index % BOOTSTRAP_COLUMNS, index // BOOTSTRAP_COLUMNS
+        x, y = column * BOOTSTRAP_CELL_WIDTH, row * BOOTSTRAP_CELL_HEIGHT
+        if width > BOOTSTRAP_CELL_WIDTH or height > BOOTSTRAP_CELL_HEIGHT:
+            raise ValueError(f"bootstrap U+{codepoint:04X} does not fit its atlas cell")
+        draw.text((x - left, y - top), chr(codepoint), font=font, fill=255)
+        metrics.append((codepoint, x, y, width, height, int(round(font.getlength(chr(codepoint)))), left, top))
+    image_path.parent.mkdir(parents=True, exist_ok=True)
+    header_path.parent.mkdir(parents=True, exist_ok=True)
+    image_path.write_bytes(bytes(_a5i3(alpha) for alpha in atlas.tobytes()))
+    lines = [
+        "#ifndef JIMIDOU_BOOTSTRAP_FONT_H",
+        "#define JIMIDOU_BOOTSTRAP_FONT_H",
+        "",
+        "#include <stdint.h>",
+        "",
+        "typedef struct JimiDooBootstrapGlyphMetric {",
+        "    uint32_t codepoint;",
+        "    uint8_t x;",
+        "    uint8_t y;",
+        "    uint8_t width;",
+        "    uint8_t height;",
+        "    int8_t advance_x;",
+        "    int8_t bearing_x;",
+        "    int8_t bearing_y;",
+        "} JimiDooBootstrapGlyphMetric;",
+        "",
+        f"#define JIMIDOO_BOOTSTRAP_FONT_WIDTH {BOOTSTRAP_WIDTH}",
+        f"#define JIMIDOO_BOOTSTRAP_FONT_HEIGHT {BOOTSTRAP_HEIGHT}",
+        f"#define JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT {len(metrics)}",
+        "#define JIMIDOO_BOOTSTRAP_FONT_PALETTE_COLOR UINT16_C(0x7FFF)",
+        "",
+        "static const JimiDooBootstrapGlyphMetric jimidou_bootstrap_font_glyphs[JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT] = {",
+    ]
+    lines.extend(
+        f"    {{ 0x{codepoint:02X}, {x}, {y}, {width}, {height}, {advance}, {bearing_x}, {bearing_y} }},"
+        for codepoint, x, y, width, height, advance, bearing_x, bearing_y in metrics
+    )
+    lines.extend(["};", "", "#endif", ""])
+    header_path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+
+
+def write_format_header(header_path: Path) -> None:
+    """Emit C constants matching the fixed binary catalog layout."""
+    header_path.parent.mkdir(parents=True, exist_ok=True)
+    header_path.write_text(
+        "\n".join(
+            [
+                "#ifndef JIMIDOU_GLYPH_FORMAT_H",
+                "#define JIMIDOU_GLYPH_FORMAT_H",
+                "",
+                "#include <stdint.h>",
+                "",
+                "/* Little-endian packed record format: <IIHHBBbbbB (18 bytes). */",
+                "#define JIMIDOO_GLYPH_MAGIC UINT32_C(0x3143474A)",
+                f"#define JIMIDOO_GLYPH_VERSION {JIMIDOO_GLYPH_VERSION}",
+                f"#define JIMIDOO_GLYPH_RECORD_SIZE {JIMIDOO_GLYPH_RECORD_SIZE}",
+                f"#define JIMIDOO_GLYPH_BUCKET_COUNT {BUCKET_COUNT}",
+                "",
+                "typedef struct __attribute__((packed)) JimiDooGlyphRecord {",
+                "    uint32_t codepoint;",
+                "    uint32_t data_offset;",
+                "    uint16_t data_length;",
+                "    uint16_t bucket;",
+                "    uint8_t width;",
+                "    uint8_t height;",
+                "    int8_t advance_x;",
+                "    int8_t bearing_x;",
+                "    int8_t bearing_y;",
+                "    uint8_t flags;",
+                "} JimiDooGlyphRecord;",
+                "",
+                "_Static_assert(sizeof(JimiDooGlyphRecord) == JIMIDOO_GLYPH_RECORD_SIZE,",
+                "               \"glyph record format must remain packed\");",
+                "",
+                "#endif",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--font", type=Path, default=Path(os.environ.get("FONT_FILE", DEFAULT_FONT)))
+    parser.add_argument("--index", type=Path, default=DEFAULT_INDEX)
+    parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    parser.add_argument("--format-header", type=Path, default=DEFAULT_FORMAT_HEADER)
+    parser.add_argument("--bootstrap-image", type=Path, default=DEFAULT_BOOTSTRAP_IMAGE)
+    parser.add_argument("--bootstrap-header", type=Path, default=DEFAULT_BOOTSTRAP_HEADER)
+    parser.add_argument("--pixel-size", type=int, default=24)
+    arguments = parser.parse_args()
+    if not arguments.font.is_file():
+        raise FileNotFoundError(f"font does not exist: {arguments.font}")
+    build_catalog(arguments.font, arguments.index, arguments.data, arguments.pixel_size)
+    build_bootstrap(arguments.font, arguments.bootstrap_image, arguments.bootstrap_header, arguments.pixel_size)
+    write_format_header(arguments.format_header)
+
+
+if __name__ == "__main__":
+    main()

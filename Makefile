@@ -59,6 +59,13 @@ FONT_GENERATED_ASSETS	:= $(FONT_SUBSET) $(FONT_ATLAS) $(FONT_METRICS)
 FONT_RUNTIME_IMAGE	:= nitrofs/fonts/jimidou_font.a5i3.bin
 FONT_RUNTIME_PALETTE	:= nitrofs/fonts/jimidou_font.pal.bin
 FONT_RUNTIME_ASSETS	:= $(FONT_RUNTIME_IMAGE) $(FONT_RUNTIME_PALETTE)
+FONT_GLYPH_CATALOG_INDEX	:= nitrofs/fonts/jimidou_glyph_catalog.index.bin
+FONT_GLYPH_CATALOG_DATA	:= nitrofs/fonts/jimidou_glyph_catalog.data.bin
+FONT_GLYPH_FORMAT_HEADER	:= include/generated/jimidou_glyph_format.h
+FONT_BOOTSTRAP_IMAGE	:= nitrofs/fonts/jimidou_bootstrap_font.a5i3.bin
+FONT_BOOTSTRAP_HEADER	:= include/generated/jimidou_bootstrap_font.h
+FONT_GLYPH_CATALOG_ASSETS	:= $(FONT_GLYPH_CATALOG_INDEX) $(FONT_GLYPH_CATALOG_DATA) $(FONT_BOOTSTRAP_IMAGE)
+FONT_GLYPH_GENERATED_ASSETS	:= $(FONT_GLYPH_CATALOG_ASSETS) $(FONT_GLYPH_FORMAT_HEADER) $(FONT_BOOTSTRAP_HEADER)
 FONT_FILE_ARGUMENT	= --font "$(FONT_SOURCE)"
 
 # Defines passed to all files
@@ -100,7 +107,7 @@ NITROFS_CAT_PAYLOADS	:= $(sort $(wildcard $(NITROFSDIR)/cats/*.img.bin) \
 NITROFS_BACKGROUND_PAYLOADS := $(sort $(wildcard $(NITROFSDIR)/backgrounds/*.img.bin) \
 					$(wildcard $(NITROFSDIR)/backgrounds/*.pal.bin))
 NITROFS_BGM_PAYLOADS	:= $(sort $(wildcard $(NITROFSDIR)/audio/*.wav))
-NITROFS_FONT_PAYLOADS	:= $(FONT_RUNTIME_ASSETS)
+NITROFS_FONT_PAYLOADS	:= $(FONT_RUNTIME_ASSETS) $(FONT_GLYPH_CATALOG_ASSETS)
 NITROFS_PAYLOADS	:= $(sort $(NITROFS_CAT_PAYLOADS) \
 				   $(NITROFS_BACKGROUND_PAYLOADS) \
 				   $(NITROFS_BGM_PAYLOADS) \
@@ -215,18 +222,21 @@ DEPS		:= $(OBJS:.o=.d)
 # Targets
 # -------
 
-.PHONY: all asset-deps assets clean dump dldipatch font-runtime-assets host-test sdimage
+.PHONY: all asset-deps assets clean dump dldipatch font-runtime-assets glyph-catalog-assets host-test sdimage
 
 all: $(ROM)
 
 asset-deps:
 	$(PYTHON) -m pip install --requirement tools/requirements-assets.txt
 
-assets: font-runtime-assets
+assets: font-runtime-assets glyph-catalog-assets
 
 font-runtime-assets: $(FONT_RUNTIME_ASSETS)
 
+glyph-catalog-assets: $(FONT_GLYPH_GENERATED_ASSETS)
+
 $(ROM): $(FONT_RUNTIME_ASSETS)
+$(ROM): $(FONT_GLYPH_CATALOG_ASSETS)
 
 ifneq ($(strip $(NITROFSDIR)),)
 $(ROM): $(NITROFS_PAYLOADS)
@@ -253,6 +263,15 @@ $(FONT_RUNTIME_ASSETS) &: $(FONT_ATLAS) $(FONT_METRICS) tools/convert_font_atlas
 		--input-atlas $(FONT_ATLAS) \
 		--output-image $(FONT_RUNTIME_IMAGE) \
 		--output-palette $(FONT_RUNTIME_PALETTE)
+
+$(FONT_GLYPH_GENERATED_ASSETS) &: $(FONT_SOURCE_PREREQUISITE) tools/build_glyph_catalog.py
+	@echo "  GLYPH.CATALOG  $^"
+	$(V)$(PYTHON) tools/build_glyph_catalog.py $(FONT_FILE_ARGUMENT) \
+		--index $(FONT_GLYPH_CATALOG_INDEX) \
+		--data $(FONT_GLYPH_CATALOG_DATA) \
+		--format-header $(FONT_GLYPH_FORMAT_HEADER) \
+		--bootstrap-image $(FONT_BOOTSTRAP_IMAGE) \
+		--bootstrap-header $(FONT_BOOTSTRAP_HEADER)
 
 host-test:
 	$(MAKE) -C tests/host

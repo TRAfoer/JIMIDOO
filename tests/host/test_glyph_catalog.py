@@ -1,0 +1,145 @@
+"""Validate the versioned complete-glyph catalog asset generator."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+
+from fontTools import subset
+from fontTools.ttLib import TTFont
+
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+
+from build_glyph_catalog import (  # noqa: E402 - imported after tools path setup
+    JIMIDOO_GLYPH_MAGIC,
+    JIMIDOO_GLYPH_RECORD_SIZE,
+    JIMIDOO_GLYPH_VERSION,
+    build_bootstrap,
+    build_catalog,
+)
+
+
+FONT = ROOT / "assets_src" / "fonts" / "FZG_CN.ttf"
+INDEX_HEADER = struct.Struct("<4sHHHHII")
+RECORD = struct.Struct("<IIHHBBbbbB")
+
+
+@dataclass(frozen=True)
+class Header:
+    pixel_size: int
+    record_size: int
+    record_count: int
+    bucket_count: int
+
+
+@dataclass(frozen=True)
+class Record:
+    codepoint: int
+    data_offset: int
+    data_length: int
+    bucket: int
+    width: int
+    height: int
+    advance: int
+    bearing_x: int
+    bearing_y: int
+    flags: int
+
+
+@dataclass(frozen=True)
+class Catalog:
+    header: Header
+    records: tuple[Record, ...]
+    buckets: tuple[int, ...]
+
+
+def build_fixture_font(output: Path, characters: str) -> Path:
+    """Make the catalog's cmap contract small enough for a focused test."""
+    font = TTFont(FONT, recalcTimestamp=False)
+    options = subset.Options()
+    options.recalc_timestamp = False
+    options.drop_tables.append("ltag")
+    subsetter = subset.Subsetter(options=options)
+    subsetter.populate(unicodes=[ord(character) for character in characters])
+    subsetter.subset(font)
+    font.recalcTimestamp = False
+    font["head"].created = 0
+    font["head"].modified = 0
+    font.save(output)
+    return output
+
+
+def build_fixture_catalog(directory: Path, characters: str) -> tuple[Path, Path]:
+    font = build_fixture_font(directory / "fixture.ttf", characters)
+    index = directory / "catalog.index.bin"
+    data = directory / "catalog.data.bin"
+    build_catalog(font, index, data)
+    return index, data
+
+
+def parse_catalog(index_path: Path, data_path: Path) -> Catalog:
+    contents = index_path.read_bytes()
+    magic, version, header_size, pixel_size, record_size, record_count, bucket_count = (
+        INDEX_HEADER.unpack_from(contents)
+    )
+    assert magic == JIMIDOO_GLYPH_MAGIC
+    assert version == JIMIDOO_GLYPH_VERSION
+    assert header_size == INDEX_HEADER.size
+    assert record_size == JIMIDOO_GLYPH_RECORD_SIZE
+    assert record_size == RECORD.size
+    bucket_offset = header_size
+    buckets = struct.unpack_from(f"<{bucket_count + 1}I", contents, bucket_offset)
+    records_offset = bucket_offset + 4 * len(buckets)
+    records = tuple(
+        Record(*RECORD.unpack_from(contents, records_offset + record_size * number))
+        for number in range(record_count)
+    )
+    assert records_offset + record_count * record_size == len(contents)
+    assert data_path.is_file()
+    return Catalog(Header(pixel_size, record_size, record_count, bucket_count), records, buckets)
+
+
+class GlyphCatalogTest(unittest.TestCase):
+    def test_catalog_is_sorted_bucketed_and_nibble_packed(self) -> None:
+        """A cmap order or coverage-packing regression must be visible on disk."""
+        with tempfile.TemporaryDirectory() as temporary:
+            index, data = build_fixture_catalog(Path(temporary), "A中□")
+            parsed = parse_catalog(index, data)
+
+            self.assertEqual([record.codepoint for record in parsed.records], [0x41, 0x25A1, 0x4E2D])
+            self.assertEqual(parsed.header.pixel_size, 24)
+            self.assertTrue(all(parsed.buckets[index] <= parsed.buckets[index + 1]
+                                for index in range(len(parsed.buckets) - 1)))
+            self.assertTrue(all(record.bucket == record.codepoint >> 8 for record in parsed.records))
+            self.assertTrue(all(record.data_offset + record.data_length <= len(data.read_bytes())
+                                for record in parsed.records))
+            self.assertTrue(all(record.data_length == (record.width * record.height + 1) // 2
+                                for record in parsed.records))
+
+    def test_bootstrap_is_a_deterministic_a5i3_atlas_with_metrics(self) -> None:
+        """Bootstrap must remain usable before the full catalog has been loaded."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            first_image, first_header = root / "first.bin", root / "first.h"
+            second_image, second_header = root / "second.bin", root / "second.h"
+            build_bootstrap(FONT, first_image, first_header)
+            build_bootstrap(FONT, second_image, second_header)
+
+            image = first_image.read_bytes()
+            header = first_header.read_text(encoding="utf-8")
+            self.assertEqual(image, second_image.read_bytes())
+            self.assertEqual(header, second_header.read_text(encoding="utf-8"))
+            self.assertEqual(len(image), 256 * 256)
+            self.assertIn("JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT 95", header)
+            self.assertIn("0x41", header)
+            self.assertTrue(any(byte >> 3 for byte in image))
+
+
+if __name__ == "__main__":
+    unittest.main()

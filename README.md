@@ -38,6 +38,20 @@ Some cat assets and visual ideas are adapted from materials by bilibili creator 
 
 The game uses Poxiao Fonts' PoxiaoPixel Regular, distributed under the SIL Open Font License 1.1.
 
+字体构建默认读取 `assets_src/fonts/FZG_CN.ttf`，其完整许可文本在
+`assets_src/fonts/OFL.txt`。构建还会生成完整 Unicode cmap 字形目录、独立的
+ASCII bootstrap 字体和现有界面图集；使用随附字体时，这些新 NitroFS 字体文件合计约
+10.4 MiB，会相应增加 ROM 大小，且具体大小取决于所选字体的 cmap 覆盖范围。可通过
+`make glyph-catalog-assets` 单独更新它们。
+
+The font build reads `assets_src/fonts/FZG_CN.ttf` by default; its complete OFL
+text is at `assets_src/fonts/OFL.txt`. It also generates a complete Unicode cmap
+glyph catalog and a separate ASCII bootstrap font alongside the UI atlas. The
+catalog increases the NitroFS font payload in the ROM according to the selected
+font's cmap coverage. With the bundled font, the new NitroFS font files total
+about 10.4 MiB and increase the ROM by that amount. Run
+`make glyph-catalog-assets` to regenerate them alone.
+
 ## 项目状态 / Project Status
 
 项目仍在开发中，游戏数值、AI、界面和素材可能继续调整。

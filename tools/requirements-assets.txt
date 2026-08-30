@@ -1,2 +1,3 @@
 fonttools==4.58.0
+# Pillow provides deterministic rasterization for the catalog and bootstrap atlas.
 Pillow==11.2.1

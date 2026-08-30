@@ -265,6 +265,11 @@ void fontCacheSetActive(const FontCache *cache)
     active_cache = cache;
 }
 
+bool fontCacheHasActive(void)
+{
+    return active_cache != NULL;
+}
+
 const JimiDooGlyphMetric *fontCacheActiveResolve(uint32_t codepoint)
 {
     const FontCachedGlyph *glyph = fontCacheResolve(active_cache, codepoint);

@@ -47,6 +47,7 @@ const FontCachedGlyph *fontCacheFind(const FontCache *cache,
 const FontCachedGlyph *fontCacheResolve(const FontCache *cache,
                                         uint32_t codepoint);
 void fontCacheSetActive(const FontCache *cache);
+bool fontCacheHasActive(void);
 const JimiDooGlyphMetric *fontCacheActiveResolve(uint32_t codepoint);
 
 #endif

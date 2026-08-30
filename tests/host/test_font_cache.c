@@ -63,6 +63,16 @@ static void assertResolveFallsBackAndTextWidthUsesTheActiveCache(void)
     assert(fontTextWidth("\xFF" "A", FONT_SCALE_ONE) == 15);
 }
 
+static void assertActiveCacheMissDoesNotUseLegacyMetrics(void)
+{
+    const JimiDooGlyphRecord fixtures[] = { record('A', 5, 4, 6) };
+    FontCache cache;
+
+    assert(fontCacheLayout(&cache, fixtures, 1u, 32u, 16u));
+    fontCacheSetActive(&cache);
+    assert(fontGlyphFind('P') == NULL);
+}
+
 static void assertLayoutRejects128KiBOverflowWithoutChangingTheCache(void)
 {
     JimiDooGlyphRecord fits[4];
@@ -89,6 +99,7 @@ int main(void)
     assertRequestDeduplicatesUtf8AndIncludesMandatoryGlyphs();
     assertLayoutSortsAndPacksWithOnePixelShelves();
     assertResolveFallsBackAndTextWidthUsesTheActiveCache();
+    assertActiveCacheMissDoesNotUseLegacyMetrics();
     assertLayoutRejects128KiBOverflowWithoutChangingTheCache();
     return 0;
 }

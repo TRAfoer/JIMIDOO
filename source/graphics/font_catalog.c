@@ -140,7 +140,7 @@ bool fontCatalogOpen(FontCatalog *catalog, const char *index_path,
     if (readU32(&header[0]) != JIMIDOO_GLYPH_MAGIC ||
         readU16(&header[4]) != JIMIDOO_GLYPH_VERSION ||
         readU16(&header[6]) != FONT_CATALOG_HEADER_SIZE ||
-        readU16(&header[8]) == 0U ||
+        readU16(&header[8]) != FONT_CATALOG_PIXEL_SIZE ||
         readU16(&header[10]) != JIMIDOO_GLYPH_RECORD_SIZE ||
         readU32(&header[16]) != JIMIDOO_GLYPH_BUCKET_COUNT ||
         catalog->record_count >

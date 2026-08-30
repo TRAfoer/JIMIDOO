@@ -67,7 +67,7 @@ const JimiDooGlyphMetric *fontGlyphFind(uint32_t codepoint)
     unsigned int low = 0;
     unsigned int high = JIMIDOO_FONT_GLYPH_COUNT;
 
-    if (cached != NULL) {
+    if (cached != NULL || fontCacheHasActive()) {
         return cached;
     }
 

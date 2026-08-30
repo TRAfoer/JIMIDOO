@@ -72,6 +72,7 @@ static bool readExactFile(const char *path, void *destination, size_t size)
 static void initializeBootstrapCache(void)
 {
     unsigned int index;
+    const JimiDooBootstrapGlyphMetric *fallback_source = NULL;
 
     memset(&active_font_cache, 0, sizeof(active_font_cache));
     active_font_cache.atlas_width = JIMIDOO_BOOTSTRAP_FONT_WIDTH;
@@ -91,8 +92,26 @@ static void initializeBootstrapCache(void)
         destination->metric.bearing_x = source->bearing_x;
         destination->metric.bearing_y = source->bearing_y;
         destination->source.codepoint = source->codepoint;
+        if (source->codepoint == UINT32_C(0x3F)) {
+            fallback_source = source;
+        }
     }
     active_font_cache.glyph_count = JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT;
+    if (fallback_source != NULL) {
+        FontCachedGlyph *fallback =
+            &active_font_cache.glyphs[active_font_cache.glyph_count];
+
+        fallback->metric.codepoint = UINT32_C(0xFFFD);
+        fallback->metric.x = fallback_source->x;
+        fallback->metric.y = fallback_source->y;
+        fallback->metric.width = fallback_source->width;
+        fallback->metric.height = fallback_source->height;
+        fallback->metric.advance_x = fallback_source->advance_x;
+        fallback->metric.bearing_x = fallback_source->bearing_x;
+        fallback->metric.bearing_y = fallback_source->bearing_y;
+        fallback->source.codepoint = UINT32_C(0xFFFD);
+        ++active_font_cache.glyph_count;
+    }
 }
 
 static bool loadBootstrapFont(void)

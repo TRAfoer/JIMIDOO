@@ -95,9 +95,24 @@ static void writeRecord(FILE *file, const FixtureGlyph *glyph)
     assert(fputc(glyph->flags, file) != EOF);
 }
 
+static void writeFixtureWithPixelSize(const char *index_path,
+                                     const char *data_path, uint32_t magic,
+                                     uint16_t version, uint16_t pixel_size,
+                                     bool truncate_directory);
+
 static void writeFixture(const char *index_path, const char *data_path,
                          uint32_t magic, uint16_t version,
                          bool truncate_directory)
+{
+    writeFixtureWithPixelSize(index_path, data_path, magic, version,
+                              FONT_CATALOG_PIXEL_SIZE,
+                              truncate_directory);
+}
+
+static void writeFixtureWithPixelSize(const char *index_path,
+                                     const char *data_path, uint32_t magic,
+                                     uint16_t version, uint16_t pixel_size,
+                                     bool truncate_directory)
 {
     FILE *index_file = fopen(index_path, "wb");
     FILE *data_file = fopen(data_path, "wb");
@@ -109,7 +124,7 @@ static void writeFixture(const char *index_path, const char *data_path,
     writeU32(index_file, magic);
     writeU16(index_file, version);
     writeU16(index_file, 20U);
-    writeU16(index_file, 24U);
+    writeU16(index_file, pixel_size);
     writeU16(index_file, JIMIDOO_GLYPH_RECORD_SIZE);
     writeU32(index_file, (uint32_t)(sizeof(fixture_glyphs) /
                                     sizeof(fixture_glyphs[0])));
@@ -187,6 +202,11 @@ static void assertInvalidHeadersAndTruncatedDirectoryAreRejected(void)
 
     writeFixture(TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH, UINT32_C(0xDEADBEEF),
                  JIMIDOO_GLYPH_VERSION, false);
+    assert(!fontCatalogOpen(&catalog, TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH));
+
+    writeFixtureWithPixelSize(TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH,
+                              JIMIDOO_GLYPH_MAGIC, JIMIDOO_GLYPH_VERSION,
+                              22U, false);
     assert(!fontCatalogOpen(&catalog, TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH));
 
     writeFixture(TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH, JIMIDOO_GLYPH_MAGIC,
@@ -270,12 +290,17 @@ static void assertPreloadReadsBeforeActivationAndContainsDoesNoIo(void)
 
 static void assertGraphicsInitUsesBootstrapInsteadOfLegacyAtlas(void)
 {
+    const JimiDooGlyphMetric *fallback;
+
     writeBootstrapFixture();
     bootstrap_open_count = 0U;
     legacy_atlas_open_count = 0U;
     assert(graphicsInit());
     assert(bootstrap_open_count == 1U);
     assert(legacy_atlas_open_count == 0U);
+    fallback = fontGlyphFind(UINT32_C(0x732B));
+    assert(fallback != NULL);
+    assert(fallback->codepoint == UINT32_C(0xFFFD));
 }
 
 size_t fontCatalogTestFread(void *destination, size_t item_size,
@@ -466,9 +491,9 @@ void glSpriteScaleXY(int x, int y, int scale_x, int scale_y, int flip,
 
 int main(void)
 {
+    assertInvalidHeadersAndTruncatedDirectoryAreRejected();
     assertGraphicsInitUsesBootstrapInsteadOfLegacyAtlas();
     assertValidLookupReadsOneBucketAndExpandsA5I3();
-    assertInvalidHeadersAndTruncatedDirectoryAreRejected();
     assertOutOfRangeOffsetsAndMissingCodepointsAreDistinct();
     assertPreloadReadsBeforeActivationAndContainsDoesNoIo();
     remove(TEST_INDEX_PATH);

@@ -7,6 +7,8 @@
 
 #include "generated/jimidou_glyph_format.h"
 
+#define FONT_CATALOG_PIXEL_SIZE 24U
+
 typedef enum FontCatalogLookupStatus {
     FONT_CATALOG_FOUND,
     FONT_CATALOG_NOT_FOUND,

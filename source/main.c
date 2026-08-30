@@ -11,12 +11,16 @@
 #include "debug_scene.h"
 #include "fighter_config.h"
 #include "graphics_service.h"
+#include "loading_scene.h"
+#include "localization.h"
 #include "prebattle_scene.h"
 #include "progression_flow.h"
 #include "save_service.h"
+#include "scene_font_manifest.h"
 #include "ui_scene.h"
 
 static void runSafeLoop(bool audio_available) __attribute__((noreturn));
+static bool transition_audio_available;
 
 static void runSafeLoop(bool audio_available)
 {
@@ -24,6 +28,62 @@ static void runSafeLoop(bool audio_available)
         swiWaitForVBlank();
         if (audio_available) audioUpdate();
     }
+}
+
+static void waitForLoadingVBlank(void *context)
+{
+    (void)context;
+    swiWaitForVBlank();
+    if (transition_audio_available) audioUpdate();
+}
+
+static SceneFontContext makeSceneFontContext(CatId player, CatId enemy,
+                                             bool save_warning,
+                                             bool debug_battle)
+{
+    SceneFontContext context = {0};
+
+    context.player_cat = player;
+    context.enemy_cat = enemy;
+    context.save_warning = save_warning;
+    context.audio_muted = !transition_audio_available;
+    context.debug_battle = debug_battle;
+    return context;
+}
+
+static bool transitionToScene(SceneId scene, const char *item,
+                              const SceneFontContext *context)
+{
+    FontPreloadRequest request;
+    bool loaded;
+    Language language = titleSceneLanguage();
+
+    if (!sceneFontManifestBuild(scene, language, context, &request)) {
+        return false;
+    }
+    loadingSceneBegin(language, item, waitForLoadingVBlank, NULL);
+    loaded = graphicsFontPreload(&request, loadingSceneReport, NULL);
+    loadingSceneFinish();
+    return loaded;
+}
+
+static bool preloadPrebattlePage(const PrebattleContext *context,
+                                 PrebattleViewMode mode)
+{
+    SceneFontContext font_context;
+    SceneId scene;
+
+    if (context == NULL || context->selection == NULL) {
+        return false;
+    }
+    font_context = makeSceneFontContext(context->selection->player_cat,
+                                       context->selection->enemy_cat,
+                                       false, context->debug_mode);
+    scene = mode == PREBATTLE_VIEW_PLAYER_BUFFS ?
+                SCENE_PREBATTLE_PLAYER_BUFFS :
+            mode == PREBATTLE_VIEW_ENEMY_GROWTH ?
+                SCENE_PREBATTLE_ENEMY_GROWTH : SCENE_PREBATTLE_OVERVIEW;
+    return transitionToScene(scene, "Pre-battle", &font_context);
 }
 
 static BattleSetup makeBattleSetup(CatId player, CatId enemy,
@@ -61,7 +121,13 @@ static bool runRewardChoices(GameSaveData *save,
     while (reward.remaining > 0u) {
         BuffId selected;
         size_t index;
+        SceneFontContext font_context;
         if (!buffRewardGenerate(&reward, &save->progression, player_cat)) {
+            return false;
+        }
+        font_context = makeSceneFontContext(player_cat, CAT_ORANGE,
+                                           *save_warning, false);
+        if (!transitionToScene(SCENE_REWARD, "Rewards", &font_context)) {
             return false;
         }
         if (buffSelectSceneRun(&reward, *save_warning, &selected) !=
@@ -94,10 +160,27 @@ static void runOrdinaryMode(CatSelectionSession *session,
 {
     while (1) {
         bool return_to_cat = false;
-        CatSelectSceneResult selected = catSelectSceneRun(session);
+        SceneFontContext font_context = makeSceneFontContext(
+            session->player_cat, CAT_ORANGE, *save_warning, false);
+        CatSelectSceneResult selected;
+
+        if (!transitionToScene(SCENE_CAT_SELECTOR, "Cat selector",
+                               &font_context)) {
+            return;
+        }
+        selected = catSelectSceneRun(session);
         if (selected != CAT_SELECT_SCENE_CONFIRM) return;
         while (!return_to_cat) {
-            CrisisSelectSceneResult crisis_result = crisisSelectSceneRun(
+            CrisisSelectSceneResult crisis_result;
+
+            font_context = makeSceneFontContext(session->player_cat,
+                                                CAT_ORANGE, *save_warning,
+                                                false);
+            if (!transitionToScene(SCENE_CRISIS_SELECTOR, "Crisis selector",
+                                   &font_context)) {
+                return;
+            }
+            crisis_result = crisisSelectSceneRun(
                 session, save->progression.status, *save_warning);
             if (crisis_result == CRISIS_SELECT_SCENE_BACK) break;
             if (crisis_result != CRISIS_SELECT_SCENE_CONFIRM) return;
@@ -115,6 +198,13 @@ static void runOrdinaryMode(CatSelectionSession *session,
                 context.enemy_spec = enemy_spec;
                 context.player_status = save->progression.status;
                 context.debug_mode = false;
+                font_context = makeSceneFontContext(session->player_cat,
+                                                    session->enemy_cat,
+                                                    *save_warning, false);
+                if (!transitionToScene(SCENE_PREBATTLE_OVERVIEW,
+                                       "Pre-battle", &font_context)) {
+                    return;
+                }
                 preview = prebattleSceneRun(&context, *save_warning);
                 if (preview == PREBATTLE_SCENE_BACK) break;
                 if (preview != PREBATTLE_SCENE_START) return;
@@ -124,6 +214,13 @@ static void runOrdinaryMode(CatSelectionSession *session,
                         player_spec, enemy_spec, session->crisis, false);
                     BattleResult result;
                     FormalTransition transition;
+                    font_context = makeSceneFontContext(
+                        session->player_cat, session->enemy_cat,
+                        *save_warning, false);
+                    if (!transitionToScene(SCENE_BATTLE, "Battle",
+                                           &font_context)) {
+                        return;
+                    }
                     audioPlaySfx(SFX_ID_START);
                     result = battleSceneRun(&setup);
                     catSelectionFinishBattle(session);
@@ -169,12 +266,21 @@ int main(void)
 
     if (!graphicsInit()) runSafeLoop(false);
     audio_available = audioInit();
+    transition_audio_available = audio_available;
+    prebattleSceneSetPagePreloader(preloadPrebattlePage);
     saveDataInit(&save);
     (void)saveStorageInit(&storage);
     load_result = saveLoad(&storage, &save);
     save_warning = load_result == SAVE_LOAD_UNAVAILABLE;
     titleSceneSetLanguage((Language)save.language);
     titleSceneSetSaveWarning(save_warning);
+    {
+        SceneFontContext font_context = makeSceneFontContext(
+            CAT_ORANGE, CAT_TABBY, save_warning, false);
+        if (!transitionToScene(SCENE_TITLE, "Title", &font_context)) {
+            runSafeLoop(audio_available);
+        }
+    }
     title_status = titleSceneInit(audio_available);
     if (!titleSceneCanRun(title_status)) runSafeLoop(audio_available);
     if (audio_available) audioSetMusic(MUSIC_MENU);
@@ -198,9 +304,14 @@ int main(void)
 
         if (launch == DEBUG_TITLE_LAUNCH_MENU) {
             DebugBattleSelection resolved;
+            SceneFontContext font_context = makeSceneFontContext(
+                CAT_ORANGE, CAT_TABBY, save_warning, true);
             if (!debug_rng_initialized) {
                 battleRngSeed(&debug_rng, title_entropy ^ UINT32_C(0xD3B641A7));
                 debug_rng_initialized = true;
+            }
+            if (!transitionToScene(SCENE_DEBUG, "Debug", &font_context)) {
+                runSafeLoop(audio_available);
             }
             if (debugSceneRun(&debug_state, &debug_rng, &resolved) ==
                 DEBUG_SCENE_START) {
@@ -211,6 +322,13 @@ int main(void)
                 BattleSetup setup = makeBattleSetup(
                     resolved.player_cat, resolved.enemy_cat,
                     player_spec, enemy_spec, resolved.crisis, true);
+                font_context = makeSceneFontContext(
+                    resolved.player_cat, resolved.enemy_cat,
+                    save_warning, true);
+                if (!transitionToScene(SCENE_BATTLE, "Battle",
+                                       &font_context)) {
+                    runSafeLoop(audio_available);
+                }
                 audioPlaySfx(SFX_ID_START);
                 (void)battleSceneRun(&setup);
                 if (audio_available) audioSetMusic(MUSIC_MENU);
@@ -230,6 +348,12 @@ int main(void)
                             audio_available, &save_warning);
         } else {
             if (titleSceneUpdate(keys_down)) {
+                SceneFontContext font_context = makeSceneFontContext(
+                    CAT_ORANGE, CAT_TABBY, save_warning, false);
+                if (!transitionToScene(SCENE_TITLE, "Title",
+                                       &font_context)) {
+                    runSafeLoop(audio_available);
+                }
                 save.language = (uint8_t)titleSceneLanguage();
                 storeProgress(&storage, &save, &save_warning);
             }
@@ -238,6 +362,13 @@ int main(void)
             continue;
         }
 
+        {
+            SceneFontContext font_context = makeSceneFontContext(
+                CAT_ORANGE, CAT_TABBY, save_warning, false);
+            if (!transitionToScene(SCENE_TITLE, "Title", &font_context)) {
+                runSafeLoop(audio_available);
+            }
+        }
         title_status = titleSceneInit(audio_available);
         if (!titleSceneCanRun(title_status)) runSafeLoop(audio_available);
         titleSceneSetSaveWarning(save_warning);

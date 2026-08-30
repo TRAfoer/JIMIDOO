@@ -2,6 +2,19 @@
 
 #include <nds.h>
 
+static PrebattleScenePagePreloader page_preloader;
+
+void prebattleSceneSetPagePreloader(PrebattleScenePagePreloader preloader)
+{
+    page_preloader = preloader;
+}
+
+bool prebattleScenePreloadView(const PrebattleContext *context,
+                               PrebattleViewMode mode)
+{
+    return page_preloader == NULL || page_preloader(context, mode);
+}
+
 PrebattleCommand prebattleCommandForKeys(uint32_t keys_down)
 {
     if ((keys_down & KEY_A) != 0u) return PREBATTLE_START;
@@ -64,6 +77,9 @@ PrebattleSceneResult prebattleSceneRun(const PrebattleContext *context,
         mode = prebattleViewModeForInput(keys_held, touch_held,
                                          touch_x, touch_y);
         if (mode != previous_mode) {
+            if (!prebattleScenePreloadView(context, mode)) {
+                return PREBATTLE_SCENE_UNAVAILABLE;
+            }
             dirty = true;
             previous_mode = mode;
         }

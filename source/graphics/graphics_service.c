@@ -14,8 +14,9 @@
 
 #define SCREEN_WIDTH 256
 #define SCREEN_HEIGHT 192
-#define FONT_TEXTURE_SIZE \
-    (JIMIDOO_FONT_ATLAS_WIDTH * JIMIDOO_FONT_TEXTURE_HEIGHT)
+#define FONT_TEXTURE_SIZE GRAPHICS_FONT_TEXTURE_MAX_BYTES
+#define FONT_RUNTIME_TEXTURE_WIDTH 1024U
+#define FONT_RUNTIME_TEXTURE_HEIGHT 128U
 #define FONT_PALETTE_ENTRIES 8
 #define FONT_CATALOG_INDEX_PATH \
     "nitro:/fonts/jimidou_glyph_catalog.index.bin"
@@ -34,8 +35,8 @@ FILE *GRAPHICS_TEST_FOPEN(const char *path, const char *mode);
 #define graphicsFopen fopen
 #endif
 
-_Static_assert(FONT_TEXTURE_SIZE <= GRAPHICS_FONT_TEXTURE_MAX_BYTES,
-               "runtime font texture exceeds its VRAM budget");
+_Static_assert(FONT_TEXTURE_SIZE == FONT_CACHE_MAX_IMAGE_BYTES,
+               "runtime font buffers must match the cache budget");
 _Static_assert(GRAPHICS_TEXTURE_MAX_RESIDENT_BYTES <=
                    GRAPHICS_TEXTURE_VRAM_BYTES,
                "font and two-cat cache exceed texture VRAM");
@@ -210,9 +211,8 @@ static bool uploadStagedFont(void)
 
     glGenTextures(1, &staged_texture_id);
     glBindTexture(0, staged_texture_id);
-    if (!glTexImageNtr2D(GL_RGB8_A5, FONT_CACHE_MAX_IMAGE_BYTES /
-                         JIMIDOO_FONT_TEXTURE_HEIGHT,
-                         JIMIDOO_FONT_TEXTURE_HEIGHT, TEXGEN_TEXCOORD,
+    if (!glTexImageNtr2D(GL_RGB8_A5, FONT_RUNTIME_TEXTURE_WIDTH,
+                         FONT_RUNTIME_TEXTURE_HEIGHT, TEXGEN_TEXCOORD,
                          staged_font_texture_pixels, NULL) ||
         !glColorTableNtr(FONT_PALETTE_ENTRIES, catalog_palette)) {
         glDeleteTextures(1, &staged_texture_id);
@@ -249,7 +249,8 @@ bool graphicsFontPreload(const FontPreloadRequest *request,
         }
     }
     if (!fontCacheLayout(&staged_font_cache, staged_font_records,
-                         request->count, 1024U, 128U) ||
+                         request->count, FONT_RUNTIME_TEXTURE_WIDTH,
+                         FONT_RUNTIME_TEXTURE_HEIGHT) ||
         !stageFontPixels(request, callback, context)) {
         return false;
     }

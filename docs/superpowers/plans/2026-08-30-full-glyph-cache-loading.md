@@ -28,12 +28,14 @@
 - Create: `tools/build_glyph_catalog.py`
 - Create: `tests/host/test_glyph_catalog.py`
 - Create: `include/generated/jimidou_glyph_format.h`
+- Create: `include/generated/jimidou_bootstrap_font.h`
+- Create: `nitrofs/fonts/jimidou_bootstrap_font.a5i3.bin`
 - Modify: `tools/requirements-assets.txt`
 - Modify: `Makefile`
 - Modify: `README.md`
 
 **Interfaces:**
-- Produces: `build_catalog(font_path, index_path, data_path, pixel_size=24)` and binary constants `JIMIDOO_GLYPH_MAGIC`, `JIMIDOO_GLYPH_VERSION`, `JIMIDOO_GLYPH_RECORD_SIZE`.
+- Produces: `build_catalog(font_path, index_path, data_path, pixel_size=24)`, `build_bootstrap(font_path, image_path, header_path, pixel_size=24)`, and binary constants `JIMIDOO_GLYPH_MAGIC`, `JIMIDOO_GLYPH_VERSION`, `JIMIDOO_GLYPH_RECORD_SIZE`.
 - Binary record: little-endian `<IIHHBBbbbB` containing codepoint, data offset, data length, bucket, width, height, advance, bearing_x, bearing_y, flags; the implementation must assert its exact packed size and document any corrected format string in both generator and C header.
 
 - [ ] **Step 1: Write failing catalog tests**
@@ -49,7 +51,7 @@ def test_catalog_is_sorted_bucketed_and_nibble_packed(tmp_path):
 ```
 
 - [ ] **Step 2: Run `python tests/host/test_glyph_catalog.py` and verify failure because `build_glyph_catalog` does not exist.**
-- [ ] **Step 3: Implement deterministic cmap filtering, Pillow rasterization, 4-bit coverage packing, bucket directory, headers and fixed records.**
+- [ ] **Step 3: Implement deterministic cmap filtering, Pillow rasterization, 4-bit coverage packing, bucket directory, headers, fixed records and the independent bootstrap A5I3 atlas/metrics.**
 - [ ] **Step 4: Add Make targets for index/data generation and asset dependencies; document FZG_CN/OFL and generated ROM size impact.**
 - [ ] **Step 5: Run the catalog test and a two-run SHA256 reproducibility check; require both to pass.**
 - [ ] **Step 6: Commit only Task 1 files with `git commit -m "feat: build complete glyph catalog"`.**
@@ -119,6 +121,8 @@ assert(fontCacheFind(&cache, 0x732Bu) != NULL);
 - Modify: `source/localization/strings_zh_cn.c`
 - Modify: `source/localization/strings_en.c`
 - Modify: `source/main.c`
+- Modify: `source/ui/prebattle_scene.c`
+- Modify: `source/ui/prebattle_scene_view.c`
 - Modify: `tests/host/Makefile`
 
 **Interfaces:**

@@ -10,6 +10,7 @@
 #define FONT_SCALE_HALF 128U
 
 bool fontUtf8Next(const char **text, uint32_t *codepoint);
+/* Uses the active runtime cache when present, otherwise the legacy metrics. */
 const JimiDooGlyphMetric *fontGlyphFind(uint32_t codepoint);
 int fontScaleMetric(int value, unsigned int scale);
 int fontTextWidth(const char *text, unsigned int scale);

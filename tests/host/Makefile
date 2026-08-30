@@ -13,7 +13,7 @@ endif
 
 MSVC_SETUP = $(if $(filter __PATH__,$(VCVARS)),,call "$(VCVARS)" >nul && )
 
-TESTS := test_config.exe test_fighter_config.exe test_progression.exe test_progression_flow.exe test_progression_layout.exe test_buff_reward.exe test_save_codec.exe test_save_service.exe test_buff_select_scene.exe test_buff_select_scene_draw.exe test_choice_selector.exe test_choice_selector_view.exe test_cat_selection.exe test_cat_select_scene.exe test_cat_select_scene_draw.exe test_crisis_select_scene.exe test_crisis_select_scene_draw.exe test_prebattle_scene.exe test_prebattle_scene_draw.exe test_localization.exe test_audio_service.exe test_music_stream.exe test_texture_ids.exe test_texture_cache.exe test_battle_background.exe test_font_layout.exe test_scene_init.exe test_title_scene_draw.exe test_debug_scene.exe test_debug_scene_draw.exe test_battle.exe test_ai.exe test_ai_policy.exe test_ai_brain.exe test_touch_layout.exe test_battle_scene_policy.exe test_battle_animation.exe
+TESTS := test_config.exe test_fighter_config.exe test_progression.exe test_progression_flow.exe test_progression_layout.exe test_buff_reward.exe test_save_codec.exe test_save_service.exe test_buff_select_scene.exe test_buff_select_scene_draw.exe test_choice_selector.exe test_choice_selector_view.exe test_cat_selection.exe test_cat_select_scene.exe test_cat_select_scene_draw.exe test_prebattle_scene.exe test_prebattle_scene_draw.exe test_localization.exe test_audio_service.exe test_music_stream.exe test_texture_ids.exe test_texture_cache.exe test_battle_background.exe test_font_layout.exe test_font_cache.exe test_scene_init.exe test_title_scene_draw.exe test_debug_scene.exe test_debug_scene_draw.exe test_battle.exe test_ai.exe test_ai_policy.exe test_ai_brain.exe test_touch_layout.exe test_battle_scene_policy.exe test_battle_animation.exe
 empty :=
 space := $(empty) $(empty)
 comma := ,
@@ -50,6 +50,7 @@ host-test: $(TESTS)
 	./test_texture_cache.exe
 	./test_battle_background.exe
 	./test_font_layout.exe
+	./test_font_cache.exe
 	./test_scene_init.exe
 	./test_title_scene_draw.exe
 	./test_debug_scene.exe
@@ -87,8 +88,8 @@ test_progression.exe: test_progression.c ../../include/progression.h ../../inclu
 test_progression_flow.exe: test_progression_flow.c ../../include/progression_flow.h ../../include/progression.h ../../include/battle_scene.h ../../source/progression/progression_flow.c ../../source/progression/progression.c ../../source/battle/fighter_config.c
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /I../../include test_progression_flow.c ../../source/progression/progression_flow.c ../../source/progression/progression.c ../../source/battle/fighter_config.c /Fe:$@'
 
-test_progression_layout.exe: test_progression_layout.c ../../include/prebattle_scene.h ../../include/font_layout.h ../../include/localization.h ../../source/ui/prebattle_format.c ../../source/progression/progression.c ../../source/battle/fighter_config.c ../../source/ui/cat_selection.c ../../source/ui/cat_selector.c ../../source/ui/choice_selector.c ../../source/battle/battle_rng.c ../../source/graphics/font_layout.c ../../source/localization/localization.c ../../source/localization/strings_zh_cn.c ../../source/localization/strings_en.c
-	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /utf-8 /W4 /WX /I../../include test_progression_layout.c ../../source/ui/prebattle_format.c ../../source/progression/progression.c ../../source/battle/fighter_config.c ../../source/ui/cat_selection.c ../../source/ui/cat_selector.c ../../source/ui/choice_selector.c ../../source/battle/battle_rng.c ../../source/graphics/font_layout.c ../../source/localization/localization.c ../../source/localization/strings_zh_cn.c ../../source/localization/strings_en.c /Fe:$@'
+test_progression_layout.exe: test_progression_layout.c ../../include/prebattle_scene.h ../../include/font_layout.h ../../include/font_cache.h ../../include/localization.h ../../source/ui/prebattle_format.c ../../source/progression/progression.c ../../source/battle/fighter_config.c ../../source/ui/cat_selection.c ../../source/ui/cat_selector.c ../../source/ui/choice_selector.c ../../source/battle/battle_rng.c ../../source/graphics/font_layout.c ../../source/graphics/font_cache.c ../../source/localization/localization.c ../../source/localization/strings_zh_cn.c ../../source/localization/strings_en.c
+	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /utf-8 /W4 /WX /I../../include test_progression_layout.c ../../source/ui/prebattle_format.c ../../source/progression/progression.c ../../source/battle/fighter_config.c ../../source/ui/cat_selection.c ../../source/ui/cat_selector.c ../../source/ui/choice_selector.c ../../source/battle/battle_rng.c ../../source/graphics/font_layout.c ../../source/graphics/font_cache.c ../../source/localization/localization.c ../../source/localization/strings_zh_cn.c ../../source/localization/strings_en.c /Fe:$@'
 
 test_buff_reward.exe: test_buff_reward.c ../../include/buff_reward.h ../../include/progression.h ../../include/battle_rng.h ../../source/progression/buff_reward.c ../../source/progression/progression.c ../../source/battle/fighter_config.c ../../source/battle/battle_rng.c
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /I../../include test_buff_reward.c ../../source/progression/buff_reward.c ../../source/progression/progression.c ../../source/battle/fighter_config.c ../../source/battle/battle_rng.c /Fe:$@'
@@ -150,8 +151,11 @@ test_texture_cache.exe: test_texture_cache.c ../../include/graphics_service.h ..
 test_battle_background.exe: test_battle_background.c ../../source/graphics/battle_background.c stubs/gl2d.h
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Dfopen=testFopen /Istubs /I../../include test_battle_background.c ../../source/graphics/battle_background.c /Fe:$@'
 
-test_font_layout.exe: test_font_layout.c ../../include/font_layout.h ../../include/generated/jimidou_font_metrics.h ../../include/localization.h ../../source/graphics/font_layout.c ../../source/localization/localization.c ../../source/localization/strings_zh_cn.c ../../source/localization/strings_en.c
-	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /utf-8 /W4 /WX /I../../include test_font_layout.c ../../source/graphics/font_layout.c ../../source/localization/localization.c ../../source/localization/strings_zh_cn.c ../../source/localization/strings_en.c /Fe:$@'
+test_font_layout.exe: test_font_layout.c ../../include/font_layout.h ../../include/font_cache.h ../../include/generated/jimidou_font_metrics.h ../../include/localization.h ../../source/graphics/font_layout.c ../../source/graphics/font_cache.c ../../source/localization/localization.c ../../source/localization/strings_zh_cn.c ../../source/localization/strings_en.c
+	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /utf-8 /W4 /WX /I../../include test_font_layout.c ../../source/graphics/font_layout.c ../../source/graphics/font_cache.c ../../source/localization/localization.c ../../source/localization/strings_zh_cn.c ../../source/localization/strings_en.c /Fe:$@'
+
+test_font_cache.exe: test_font_cache.c ../../include/font_cache.h ../../include/font_layout.h ../../include/generated/jimidou_glyph_format.h ../../source/graphics/font_cache.c ../../source/graphics/font_layout.c
+	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /utf-8 /W4 /WX /I../../include test_font_cache.c ../../source/graphics/font_cache.c ../../source/graphics/font_layout.c /Fe:$@'
 
 test_scene_init.exe: test_scene_init.c ../../include/ui_scene.h
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /I../../include test_scene_init.c ../../source/ui/scene_status.c /Fe:$@'

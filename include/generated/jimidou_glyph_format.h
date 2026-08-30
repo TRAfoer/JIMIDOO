@@ -9,7 +9,14 @@
 #define JIMIDOO_GLYPH_RECORD_SIZE 18
 #define JIMIDOO_GLYPH_BUCKET_COUNT 4352
 
-typedef struct __attribute__((packed)) JimiDooGlyphRecord {
+#if defined(_MSC_VER)
+#pragma pack(push, 1)
+#define JIMIDOO_GLYPH_PACKED
+#else
+#define JIMIDOO_GLYPH_PACKED __attribute__((packed))
+#endif
+
+typedef struct JIMIDOO_GLYPH_PACKED JimiDooGlyphRecord {
     uint32_t codepoint;
     uint32_t data_offset;
     uint16_t data_length;
@@ -21,6 +28,11 @@ typedef struct __attribute__((packed)) JimiDooGlyphRecord {
     int8_t bearing_y;
     uint8_t flags;
 } JimiDooGlyphRecord;
+
+#if defined(_MSC_VER)
+#pragma pack(pop)
+#endif
+#undef JIMIDOO_GLYPH_PACKED
 
 _Static_assert(sizeof(JimiDooGlyphRecord) == JIMIDOO_GLYPH_RECORD_SIZE,
                "glyph record format must remain packed");

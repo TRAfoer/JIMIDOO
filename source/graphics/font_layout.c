@@ -2,6 +2,8 @@
 
 #include <stddef.h>
 
+#include "font_cache.h"
+
 static bool isContinuation(unsigned char value)
 {
     return (value & 0xC0U) == 0x80U;
@@ -61,8 +63,13 @@ bool fontUtf8Next(const char **text, uint32_t *codepoint)
 
 const JimiDooGlyphMetric *fontGlyphFind(uint32_t codepoint)
 {
+    const JimiDooGlyphMetric *cached = fontCacheActiveResolve(codepoint);
     unsigned int low = 0;
     unsigned int high = JIMIDOO_FONT_GLYPH_COUNT;
+
+    if (cached != NULL) {
+        return cached;
+    }
 
     while (low < high) {
         unsigned int middle = low + (high - low) / 2U;

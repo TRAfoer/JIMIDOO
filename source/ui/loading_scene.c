@@ -5,7 +5,6 @@
 
 #include <nds.h>
 
-#include "font_layout.h"
 #include "graphics_service.h"
 
 enum {
@@ -19,11 +18,6 @@ static void *loading_wait_context;
 static unsigned int loading_vblanks;
 static unsigned int loading_segments;
 static bool loading_active;
-
-static int centered(const char *text, unsigned int scale)
-{
-    return (256 - fontTextWidth(text, scale)) / 2;
-}
 
 static void drawBuilding(int x, int y, int width, int height,
                          uint16_t wall, uint16_t window)
@@ -64,7 +58,6 @@ static void drawRightFacingCat(void)
 
 static void drawTopAlley(void)
 {
-    const char *heading = textGet(TEXT_LOADING_HEADING);
     uint16_t ink = RGB15(2, 2, 4);
 
     graphicsFrameBegin();
@@ -77,9 +70,6 @@ static void drawTopAlley(void)
     graphicsTopFillRect(58, 128, 3, 64, RGB15(18, 11, 5));
     graphicsTopFillRect(200, 128, 3, 64, RGB15(18, 11, 5));
     drawRightFacingCat();
-    graphicsTopFillRect(12, 8, 232, 25, RGB15(3, 3, 7));
-    graphicsTextDrawTop(centered(heading, FONT_SCALE_HALF), 13,
-                        FONT_SCALE_HALF, RGB15(31, 24, 9), heading);
     graphicsFrameEnd();
 }
 
@@ -97,9 +87,8 @@ static void drawSubProgress(void)
     graphicsSubClear(RGB15(3, 3, 7));
     graphicsSubFillRect(10, 18, 236, 156, RGB15(8, 6, 12));
     graphicsSubFillRect(10, 18, 236, 3, gold);
-    graphicsTextDrawSub(centered(heading, FONT_SCALE_HALF), 45,
-                        FONT_SCALE_HALF, cream, heading);
-    graphicsTextDrawSub(20, 91, FONT_SCALE_HALF, gold, item_line);
+    graphicsBootstrapTextDrawSub(20, 45, FONT_SCALE_HALF, cream, heading);
+    graphicsBootstrapTextDrawSub(20, 91, FONT_SCALE_HALF, gold, item_line);
     graphicsSubFillRect(17, 137, 222, 24, RGB15(2, 2, 5));
     for (segment = 0u; segment < loading_segments; ++segment) {
         graphicsSubFillRect(21 + (int)segment * 18, 142, 14, 14, gold);

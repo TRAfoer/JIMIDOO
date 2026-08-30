@@ -43,6 +43,8 @@ _Static_assert(GRAPHICS_TEXTURE_MAX_RESIDENT_BYTES <=
 
 static uint8_t font_texture_pixels[FONT_TEXTURE_SIZE]
     __attribute__((aligned(4)));
+static uint8_t bootstrap_font_pixels[FONT_BOOTSTRAP_IMAGE_SIZE]
+    __attribute__((aligned(4)));
 static uint16_t font_palette[FONT_PALETTE_ENTRIES]
     __attribute__((aligned(4)));
 static uint8_t staged_font_texture_pixels[GRAPHICS_FONT_TEXTURE_MAX_BYTES]
@@ -73,7 +75,6 @@ static bool readExactFile(const char *path, void *destination, size_t size)
 static void initializeBootstrapCache(void)
 {
     unsigned int index;
-    const JimiDooBootstrapGlyphMetric *fallback_source = NULL;
 
     memset(&active_font_cache, 0, sizeof(active_font_cache));
     active_font_cache.atlas_width = JIMIDOO_BOOTSTRAP_FONT_WIDTH;
@@ -93,26 +94,8 @@ static void initializeBootstrapCache(void)
         destination->metric.bearing_x = source->bearing_x;
         destination->metric.bearing_y = source->bearing_y;
         destination->source.codepoint = source->codepoint;
-        if (source->codepoint == UINT32_C(0x3F)) {
-            fallback_source = source;
-        }
     }
     active_font_cache.glyph_count = JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT;
-    if (fallback_source != NULL) {
-        FontCachedGlyph *fallback =
-            &active_font_cache.glyphs[active_font_cache.glyph_count];
-
-        fallback->metric.codepoint = UINT32_C(0xFFFD);
-        fallback->metric.x = fallback_source->x;
-        fallback->metric.y = fallback_source->y;
-        fallback->metric.width = fallback_source->width;
-        fallback->metric.height = fallback_source->height;
-        fallback->metric.advance_x = fallback_source->advance_x;
-        fallback->metric.bearing_x = fallback_source->bearing_x;
-        fallback->metric.bearing_y = fallback_source->bearing_y;
-        fallback->source.codepoint = UINT32_C(0xFFFD);
-        ++active_font_cache.glyph_count;
-    }
 }
 
 static bool loadBootstrapFont(void)
@@ -122,16 +105,18 @@ static bool loadBootstrapFont(void)
         JIMIDOO_BOOTSTRAP_FONT_PALETTE_COLOR
     };
 
-    if (!readExactFile(FONT_BOOTSTRAP_IMAGE_PATH, font_texture_pixels,
+    if (!readExactFile(FONT_BOOTSTRAP_IMAGE_PATH, bootstrap_font_pixels,
                        FONT_BOOTSTRAP_IMAGE_SIZE)) {
         return false;
     }
+    memcpy(font_texture_pixels, bootstrap_font_pixels,
+           FONT_BOOTSTRAP_IMAGE_SIZE);
 
     glGenTextures(1, &font_texture_id);
     glBindTexture(0, font_texture_id);
     if (!glTexImageNtr2D(GL_RGB8_A5, JIMIDOO_BOOTSTRAP_FONT_WIDTH,
                          JIMIDOO_BOOTSTRAP_FONT_HEIGHT, TEXGEN_TEXCOORD,
-                         font_texture_pixels, NULL) ||
+                         bootstrap_font_pixels, NULL) ||
         !glColorTableNtr(FONT_PALETTE_ENTRIES, bootstrap_palette)) {
         glDeleteTextures(1, &font_texture_id);
         font_texture_id = -1;
@@ -437,6 +422,92 @@ void graphicsTextDrawSub(int x, int y, unsigned int scale, uint16_t color,
         drawGlyphSub(cursor + fontScaleMetric(glyph->bearing_x, scale),
                      y + fontScaleMetric(glyph->bearing_y, scale),
                      scale, color, glyph);
+        cursor += fontScaleMetric(glyph->advance_x, scale);
+    }
+}
+
+static const JimiDooBootstrapGlyphMetric *bootstrapGlyphFind(
+    uint32_t codepoint)
+{
+    unsigned int low = 0U;
+    unsigned int high = JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT;
+
+    while (low < high) {
+        unsigned int middle = low + (high - low) / 2U;
+        uint32_t candidate = jimidou_bootstrap_font_glyphs[middle].codepoint;
+
+        if (candidate < codepoint) {
+            low = middle + 1U;
+        } else {
+            high = middle;
+        }
+    }
+    if (low < JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT &&
+        jimidou_bootstrap_font_glyphs[low].codepoint == codepoint) {
+        return &jimidou_bootstrap_font_glyphs[low];
+    }
+    if (codepoint != UINT32_C(0xFFFD)) {
+        return bootstrapGlyphFind(UINT32_C(0xFFFD));
+    }
+    return NULL;
+}
+
+static void drawBootstrapGlyphSub(int x, int y, unsigned int scale,
+                                  uint16_t color,
+                                  const JimiDooBootstrapGlyphMetric *glyph)
+{
+    int width = fontScaleMetric(glyph->width, scale);
+    int height = fontScaleMetric(glyph->height, scale);
+    int destination_y;
+
+    for (destination_y = 0; destination_y < height; ++destination_y) {
+        int screen_y = y + destination_y;
+        int destination_x;
+
+        if ((unsigned int)screen_y >= SCREEN_HEIGHT) {
+            continue;
+        }
+        for (destination_x = 0; destination_x < width; ++destination_x) {
+            int screen_x = x + destination_x;
+            int source_x;
+            int source_y;
+            unsigned int alpha;
+
+            if ((unsigned int)screen_x >= SCREEN_WIDTH) {
+                continue;
+            }
+            source_x = glyph->x + destination_x * glyph->width / width;
+            source_y = glyph->y + destination_y * glyph->height / height;
+            alpha = bootstrap_font_pixels[
+                source_y * JIMIDOO_BOOTSTRAP_FONT_WIDTH + source_x] >> 3;
+            if (alpha != 0U) {
+                uint16_t *pixel = &sub_pixels[screen_y * SCREEN_WIDTH +
+                                              screen_x];
+                *pixel = alphaBlend(*pixel, color, alpha);
+            }
+        }
+    }
+}
+
+void graphicsBootstrapTextDrawSub(int x, int y, unsigned int scale,
+                                  uint16_t color, const char *text)
+{
+    int cursor = x;
+    uint32_t codepoint;
+
+    if (sub_pixels == NULL || text == NULL || scale == 0U) {
+        return;
+    }
+    while (fontUtf8Next(&text, &codepoint)) {
+        const JimiDooBootstrapGlyphMetric *glyph =
+            bootstrapGlyphFind(codepoint);
+
+        if (glyph == NULL) {
+            continue;
+        }
+        drawBootstrapGlyphSub(
+            cursor + fontScaleMetric(glyph->bearing_x, scale),
+            y + fontScaleMetric(glyph->bearing_y, scale), scale, color, glyph);
         cursor += fontScaleMetric(glyph->advance_x, scale);
     }
 }

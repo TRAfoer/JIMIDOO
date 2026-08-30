@@ -36,10 +36,16 @@ BUCKET_COUNT = 0x1100
 FLAG_EMPTY = 0x01
 BOOTSTRAP_WIDTH = 256
 BOOTSTRAP_HEIGHT = 256
-BOOTSTRAP_COLUMNS = 16
-BOOTSTRAP_CELL_WIDTH = BOOTSTRAP_WIDTH // BOOTSTRAP_COLUMNS
-BOOTSTRAP_CELL_HEIGHT = 24
-BOOTSTRAP_CODEPOINTS = tuple(range(0x20, 0x7F))
+BOOTSTRAP_PADDING = 1
+BOOTSTRAP_LOADING_TEXT = (
+    "前往巷口...当前载入项目Entering the alley...Current item"
+    "TitlePre-battleRewardsCat selectorCrisis selectorBattleDebug"
+)
+BOOTSTRAP_CODEPOINTS = tuple(
+    sorted(set(range(0x20, 0x7F)) |
+           {ord(character) for character in BOOTSTRAP_LOADING_TEXT} |
+           {0xFFFD})
+)
 
 assert RECORD.size == 18, "catalog record layout must be exactly 18 bytes"
 assert INDEX_HEADER.size == 20, "catalog index header layout must be fixed"
@@ -150,26 +156,37 @@ def _a5i3(alpha: int) -> int:
 
 
 def build_bootstrap(font_path: Path, image_path: Path, header_path: Path, pixel_size: int = 24) -> None:
-    """Build the small ASCII A5I3 atlas used before the catalog is available."""
+    """Build the CPU-resident Loading A5I3 atlas used during cache swaps."""
     cmap = TTFont(font_path, recalcTimestamp=False).getBestCmap() or {}
     missing = [codepoint for codepoint in BOOTSTRAP_CODEPOINTS if codepoint not in cmap]
     if missing:
         raise ValueError("font lacks bootstrap glyphs: " + ", ".join(f"U+{value:04X}" for value in missing))
-    if pixel_size <= 0 or pixel_size > BOOTSTRAP_CELL_HEIGHT:
-        raise ValueError(f"bootstrap pixel size must be in 1..{BOOTSTRAP_CELL_HEIGHT}")
+    if pixel_size <= 0 or pixel_size > BOOTSTRAP_HEIGHT:
+        raise ValueError(f"bootstrap pixel size must be in 1..{BOOTSTRAP_HEIGHT}")
     font = ImageFont.truetype(str(font_path), pixel_size)
     atlas = Image.new("L", (BOOTSTRAP_WIDTH, BOOTSTRAP_HEIGHT), 0)
     draw = ImageDraw.Draw(atlas)
     metrics: list[tuple[int, int, int, int, int, int, int, int]] = []
-    for index, codepoint in enumerate(BOOTSTRAP_CODEPOINTS):
+    cursor_x = 0
+    cursor_y = 0
+    shelf_height = 0
+    for codepoint in BOOTSTRAP_CODEPOINTS:
         left, top, right, bottom = font.getbbox(chr(codepoint))
         width, height = max(right - left, 0), max(bottom - top, 0)
-        column, row = index % BOOTSTRAP_COLUMNS, index // BOOTSTRAP_COLUMNS
-        x, y = column * BOOTSTRAP_CELL_WIDTH, row * BOOTSTRAP_CELL_HEIGHT
-        if width > BOOTSTRAP_CELL_WIDTH or height > BOOTSTRAP_CELL_HEIGHT:
-            raise ValueError(f"bootstrap U+{codepoint:04X} does not fit its atlas cell")
+        if width > BOOTSTRAP_WIDTH or height > BOOTSTRAP_HEIGHT:
+            raise ValueError(f"bootstrap U+{codepoint:04X} does not fit the atlas")
+        if width and cursor_x + width > BOOTSTRAP_WIDTH:
+            cursor_x = 0
+            cursor_y += shelf_height
+            shelf_height = 0
+        if cursor_y + height > BOOTSTRAP_HEIGHT:
+            raise ValueError("bootstrap glyphs do not fit the 256x256 CPU atlas")
+        x, y = cursor_x, cursor_y
         draw.text((x - left, y - top), chr(codepoint), font=font, fill=255)
         metrics.append((codepoint, x, y, width, height, int(round(font.getlength(chr(codepoint)))), left, top))
+        if width:
+            cursor_x += width + BOOTSTRAP_PADDING
+            shelf_height = max(shelf_height, height + BOOTSTRAP_PADDING)
     image_path.parent.mkdir(parents=True, exist_ok=True)
     header_path.parent.mkdir(parents=True, exist_ok=True)
     image_path.write_bytes(bytes(_a5i3(alpha) for alpha in atlas.tobytes()))
@@ -198,7 +215,7 @@ def build_bootstrap(font_path: Path, image_path: Path, header_path: Path, pixel_
         "static const JimiDooBootstrapGlyphMetric jimidou_bootstrap_font_glyphs[JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT] = {",
     ]
     lines.extend(
-        f"    {{ 0x{codepoint:02X}, {x}, {y}, {width}, {height}, {advance}, {bearing_x}, {bearing_y} }},"
+        f"    {{ 0x{codepoint:X}, {x}, {y}, {width}, {height}, {advance}, {bearing_x}, {bearing_y} }},"
         for codepoint, x, y, width, height, advance, bearing_x, bearing_y in metrics
     )
     lines.extend(["};", "", "#endif", ""])

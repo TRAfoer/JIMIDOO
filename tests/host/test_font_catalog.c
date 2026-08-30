@@ -10,6 +10,7 @@
 
 #include "font_catalog.h"
 #include "graphics_service.h"
+#include "generated/jimidou_bootstrap_font.h"
 
 #define TEST_INDEX_PATH "test_font_catalog.index.bin"
 #define TEST_DATA_PATH "test_font_catalog.data.bin"
@@ -37,7 +38,7 @@ static const FixtureGlyph fixture_glyphs[] = {
 };
 
 static const uint8_t fixture_data[] = {
-    0xF1U, 0x80U, 0x8FU, 0x12U, 0x34U, 0xF0U
+    0xF1U, 0x80U, 0x8FU, 0x12U, 0x34U, 0x00U
 };
 
 static unsigned int catalog_read_count;
@@ -49,6 +50,19 @@ static unsigned int legacy_atlas_open_count;
 static bool upload_succeeds = true;
 static uint32_t absent_during_upload;
 static int next_texture_id = 10;
+static uint16_t sub_test_pixels[256 * 256];
+
+static const JimiDooBootstrapGlyphMetric *bootstrapMetric(uint32_t codepoint)
+{
+    unsigned int index;
+
+    for (index = 0U; index < JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT; ++index) {
+        if (jimidou_bootstrap_font_glyphs[index].codepoint == codepoint) {
+            return &jimidou_bootstrap_font_glyphs[index];
+        }
+    }
+    return NULL;
+}
 
 static void writeU16(FILE *file, uint16_t value)
 {
@@ -156,6 +170,15 @@ static void writeBootstrapFixture(void)
     assert(file != NULL);
     for (chunk = 0U; chunk < (256U * 256U) / sizeof(zeroes); ++chunk) {
         assert(fwrite(zeroes, 1U, sizeof(zeroes), file) == sizeof(zeroes));
+    }
+    {
+        const JimiDooBootstrapGlyphMetric *metric = bootstrapMetric('A');
+        long offset;
+
+        assert(metric != NULL);
+        offset = (long)metric->y * JIMIDOO_BOOTSTRAP_FONT_WIDTH + metric->x;
+        assert(fseek(file, offset, SEEK_SET) == 0);
+        assert(fputc(0xF9, file) != EOF);
     }
     assert(fclose(file) == 0);
 }
@@ -303,6 +326,35 @@ static void assertGraphicsInitUsesBootstrapInsteadOfLegacyAtlas(void)
     assert(fallback->codepoint == UINT32_C(0xFFFD));
 }
 
+static void assertBootstrapSubDrawIgnoresTheActiveMainCache(void)
+{
+    FontPreloadRequest request;
+    unsigned int index;
+    bool changed = false;
+
+    writeFixture(TEST_INDEX_PATH, TEST_DATA_PATH, JIMIDOO_GLYPH_MAGIC,
+                 JIMIDOO_GLYPH_VERSION, false);
+    writeBootstrapFixture();
+    upload_succeeds = true;
+    absent_during_upload = UINT32_C(0x732B);
+    assert(graphicsInit());
+    fontPreloadRequestInit(&request);
+    assert(fontPreloadRequestAddCodepoint(&request, UINT32_C(0x42)));
+    assert(graphicsFontPreload(&request, NULL, NULL));
+    assert(!graphicsFontContains(UINT32_C(0x41)));
+    graphicsSubClear(0U);
+    graphicsBootstrapTextDrawSub(0, 0, FONT_SCALE_ONE, UINT16_C(0x7FFF),
+                                 "A");
+    for (index = 0U; index < 256U * 192U; ++index) {
+        if (sub_test_pixels[index] != BIT(15)) {
+            changed = true;
+            break;
+        }
+    }
+    assert(changed);
+    assert(!graphicsFontContains(UINT32_C(0x41)));
+}
+
 size_t fontCatalogTestFread(void *destination, size_t item_size,
                             size_t item_count, FILE *file)
 {
@@ -436,9 +488,8 @@ int bgInitSub(int layer, int type, int size, int map_base, int tile_base)
 
 void *bgGetGfxPtr(int background)
 {
-    static uint16_t pixels[256 * 256];
     (void)background;
-    return pixels;
+    return sub_test_pixels;
 }
 
 void glBegin2D(void) { }
@@ -493,6 +544,7 @@ int main(void)
 {
     assertInvalidHeadersAndTruncatedDirectoryAreRejected();
     assertGraphicsInitUsesBootstrapInsteadOfLegacyAtlas();
+    assertBootstrapSubDrawIgnoresTheActiveMainCache();
     assertValidLookupReadsOneBucketAndExpandsA5I3();
     assertOutOfRangeOffsetsAndMissingCodepointsAreDistinct();
     assertPreloadReadsBeforeActivationAndContainsDoesNoIo();

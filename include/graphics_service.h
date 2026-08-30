@@ -66,6 +66,8 @@ void graphicsTextDrawTop(int x, int y, unsigned int scale, uint16_t color,
                          const char *text);
 void graphicsTextDrawSub(int x, int y, unsigned int scale, uint16_t color,
                          const char *text);
+void graphicsBootstrapTextDrawSub(int x, int y, unsigned int scale,
+                                  uint16_t color, const char *text);
 
 BattleBackgroundId battleBackgroundSelect(uint32_t entropy);
 BattleBackgroundId battleBackgroundNext(uint32_t *state, uint32_t entropy);

@@ -70,7 +70,8 @@ void graphicsTextDrawTop(int x, int y, unsigned int scale, uint16_t color,
     (void)y;
     (void)scale;
     (void)color;
-    if (strcmp(text, textGet(TEXT_LOADING_HEADING)) == 0) saw_heading = true;
+    (void)text;
+    assert(!"Loading must not use active-cache top text");
 }
 void graphicsTextDrawSub(int x, int y, unsigned int scale, uint16_t color,
                          const char *text)
@@ -79,6 +80,19 @@ void graphicsTextDrawSub(int x, int y, unsigned int scale, uint16_t color,
     (void)y;
     (void)scale;
     (void)color;
+    (void)text;
+    assert(!"Loading must not use active-cache sub text");
+}
+void graphicsBootstrapTextDrawSub(int x, int y, unsigned int scale,
+                                  uint16_t color, const char *text)
+{
+    (void)x;
+    (void)y;
+    (void)scale;
+    (void)color;
+    if (strcmp(text, textGet(TEXT_LOADING_HEADING)) == 0) {
+        saw_heading = true;
+    }
     if (strstr(text, textGet(TEXT_LOADING_CURRENT_ITEM)) != NULL) {
         saw_item_label = true;
     }

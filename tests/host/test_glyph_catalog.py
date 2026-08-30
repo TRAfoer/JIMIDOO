@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import re
 import struct
 import sys
 import tempfile
@@ -28,6 +29,14 @@ from build_glyph_catalog import (  # noqa: E402 - imported after tools path setu
 FONT = ROOT / "assets_src" / "fonts" / "FZG_CN.ttf"
 INDEX_HEADER = struct.Struct("<4sHHHHII")
 RECORD = struct.Struct("<IIHHBBbbbB")
+BOOTSTRAP_METRIC = re.compile(
+    r"\{ 0x([0-9A-F]+), (\d+), (\d+), (\d+), (\d+), "
+    r"(-?\d+), (-?\d+), (-?\d+) \},"
+)
+LOADING_BOOTSTRAP_TEXT = (
+    "前往巷口...当前载入项目Entering the alley...Current item"
+    "TitlePre-battleRewardsCat selectorCrisis selectorBattleDebug"
+)
 
 
 @dataclass(frozen=True)
@@ -136,8 +145,25 @@ class GlyphCatalogTest(unittest.TestCase):
             self.assertEqual(image, second_image.read_bytes())
             self.assertEqual(header, second_header.read_text(encoding="utf-8"))
             self.assertEqual(len(image), 256 * 256)
-            self.assertIn("JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT 95", header)
-            self.assertIn("0x41", header)
+            metrics = {
+                int(values[0], 16): tuple(int(value) for value in values[1:])
+                for values in BOOTSTRAP_METRIC.findall(header)
+            }
+            required = {ord(character) for character in LOADING_BOOTSTRAP_TEXT}
+            required.add(0xFFFD)
+            self.assertTrue(required <= metrics.keys())
+            for codepoint in {ord(character) for character in "前往巷口当前载入项目"} | {0xFFFD}:
+                x, y, width, height, *_ = metrics[codepoint]
+                self.assertGreater(width, 0)
+                self.assertGreater(height, 0)
+                rows = (
+                    image[row * 256 + x : row * 256 + x + width]
+                    for row in range(y, y + height)
+                )
+                self.assertTrue(
+                    any(pixel >> 3 for row in rows for pixel in row),
+                    f"bootstrap U+{codepoint:04X} has no alpha coverage",
+                )
             self.assertTrue(any(byte >> 3 for byte in image))
 
 

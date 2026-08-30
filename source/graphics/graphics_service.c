@@ -2,16 +2,37 @@
 
 #include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 
 #include <filesystem.h>
 #include <gl2d.h>
 #include <nds.h>
+
+#include "font_cache.h"
+#include "font_catalog.h"
+#include "generated/jimidou_bootstrap_font.h"
 
 #define SCREEN_WIDTH 256
 #define SCREEN_HEIGHT 192
 #define FONT_TEXTURE_SIZE \
     (JIMIDOO_FONT_ATLAS_WIDTH * JIMIDOO_FONT_TEXTURE_HEIGHT)
 #define FONT_PALETTE_ENTRIES 8
+#define FONT_CATALOG_INDEX_PATH \
+    "nitro:/fonts/jimidou_glyph_catalog.index.bin"
+#define FONT_CATALOG_DATA_PATH \
+    "nitro:/fonts/jimidou_glyph_catalog.data.bin"
+#define FONT_BOOTSTRAP_IMAGE_PATH \
+    "nitro:/fonts/jimidou_bootstrap_font.a5i3.bin"
+#define FONT_GLYPH_SCRATCH_BYTES (UINT8_MAX * UINT8_MAX)
+#define FONT_BOOTSTRAP_IMAGE_SIZE \
+    (JIMIDOO_BOOTSTRAP_FONT_WIDTH * JIMIDOO_BOOTSTRAP_FONT_HEIGHT)
+
+#ifdef GRAPHICS_TEST_FOPEN
+FILE *GRAPHICS_TEST_FOPEN(const char *path, const char *mode);
+#define graphicsFopen GRAPHICS_TEST_FOPEN
+#else
+#define graphicsFopen fopen
+#endif
 
 _Static_assert(FONT_TEXTURE_SIZE <= GRAPHICS_FONT_TEXTURE_MAX_BYTES,
                "runtime font texture exceeds its VRAM budget");
@@ -23,12 +44,22 @@ static uint8_t font_texture_pixels[FONT_TEXTURE_SIZE]
     __attribute__((aligned(4)));
 static uint16_t font_palette[FONT_PALETTE_ENTRIES]
     __attribute__((aligned(4)));
+static uint8_t staged_font_texture_pixels[GRAPHICS_FONT_TEXTURE_MAX_BYTES]
+    __attribute__((aligned(4)));
+static uint8_t glyph_scratch[FONT_GLYPH_SCRATCH_BYTES]
+    __attribute__((aligned(4)));
+static JimiDooGlyphRecord staged_font_records[FONT_PRELOAD_CAPACITY];
+static FontCache active_font_cache;
+static FontCache staged_font_cache;
+static FontCatalog font_catalog;
+static bool runtime_font_cache_active;
 static int font_texture_id = -1;
+static unsigned int font_texture_width = JIMIDOO_FONT_ATLAS_WIDTH;
 static uint16_t *sub_pixels;
 
 static bool readExactFile(const char *path, void *destination, size_t size)
 {
-    FILE *file = fopen(path, "rb");
+    FILE *file = graphicsFopen(path, "rb");
     if (file == NULL) {
         return false;
     }
@@ -38,27 +69,178 @@ static bool readExactFile(const char *path, void *destination, size_t size)
     return valid;
 }
 
-static bool loadRuntimeFont(void)
+static void initializeBootstrapCache(void)
 {
-    if (JIMIDOO_FONT_ATLAS_HEIGHT > JIMIDOO_FONT_TEXTURE_HEIGHT ||
-        !readExactFile("nitro:/fonts/jimidou_font.a5i3.bin",
-                       font_texture_pixels, sizeof(font_texture_pixels)) ||
-        !readExactFile("nitro:/fonts/jimidou_font.pal.bin",
-                       font_palette, sizeof(font_palette))) {
+    unsigned int index;
+
+    memset(&active_font_cache, 0, sizeof(active_font_cache));
+    active_font_cache.atlas_width = JIMIDOO_BOOTSTRAP_FONT_WIDTH;
+    active_font_cache.atlas_height = JIMIDOO_BOOTSTRAP_FONT_HEIGHT;
+    active_font_cache.image_bytes = FONT_BOOTSTRAP_IMAGE_SIZE;
+    for (index = 0U; index < JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT; ++index) {
+        const JimiDooBootstrapGlyphMetric *source =
+            &jimidou_bootstrap_font_glyphs[index];
+        FontCachedGlyph *destination = &active_font_cache.glyphs[index];
+
+        destination->metric.codepoint = source->codepoint;
+        destination->metric.x = source->x;
+        destination->metric.y = source->y;
+        destination->metric.width = source->width;
+        destination->metric.height = source->height;
+        destination->metric.advance_x = source->advance_x;
+        destination->metric.bearing_x = source->bearing_x;
+        destination->metric.bearing_y = source->bearing_y;
+        destination->source.codepoint = source->codepoint;
+    }
+    active_font_cache.glyph_count = JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT;
+}
+
+static bool loadBootstrapFont(void)
+{
+    static const uint16_t bootstrap_palette[FONT_PALETTE_ENTRIES] = {
+        0U, 0U, 0U, 0U, 0U, 0U, 0U,
+        JIMIDOO_BOOTSTRAP_FONT_PALETTE_COLOR
+    };
+
+    if (!readExactFile(FONT_BOOTSTRAP_IMAGE_PATH, font_texture_pixels,
+                       FONT_BOOTSTRAP_IMAGE_SIZE)) {
         return false;
     }
 
     glGenTextures(1, &font_texture_id);
     glBindTexture(0, font_texture_id);
-    if (!glTexImageNtr2D(GL_RGB8_A5, JIMIDOO_FONT_ATLAS_WIDTH,
-                         JIMIDOO_FONT_TEXTURE_HEIGHT, TEXGEN_TEXCOORD,
+    if (!glTexImageNtr2D(GL_RGB8_A5, JIMIDOO_BOOTSTRAP_FONT_WIDTH,
+                         JIMIDOO_BOOTSTRAP_FONT_HEIGHT, TEXGEN_TEXCOORD,
                          font_texture_pixels, NULL) ||
-        !glColorTableNtr(FONT_PALETTE_ENTRIES, font_palette)) {
+        !glColorTableNtr(FONT_PALETTE_ENTRIES, bootstrap_palette)) {
         glDeleteTextures(1, &font_texture_id);
         font_texture_id = -1;
         return false;
     }
+    initializeBootstrapCache();
+    font_texture_width = JIMIDOO_BOOTSTRAP_FONT_WIDTH;
+    fontCacheSetActive(&active_font_cache);
+    runtime_font_cache_active = true;
     return true;
+}
+
+static bool openFontCatalog(void)
+{
+    return font_catalog.is_open ||
+        fontCatalogOpen(&font_catalog, FONT_CATALOG_INDEX_PATH,
+                        FONT_CATALOG_DATA_PATH);
+}
+
+static bool resolveCatalogRecord(uint32_t codepoint,
+                                 JimiDooGlyphRecord *record)
+{
+    FontCatalogLookupStatus status =
+        fontCatalogLookup(&font_catalog, codepoint, record, NULL, 0U);
+
+    if (status == FONT_CATALOG_NOT_FOUND) {
+        status = fontCatalogLookup(&font_catalog, UINT32_C(0xFFFD), record,
+                                   NULL, 0U);
+    }
+    return status == FONT_CATALOG_FOUND;
+}
+
+static bool stageFontPixels(const FontPreloadRequest *request,
+                            FontLoadProgressCallback callback, void *context)
+{
+    unsigned int index;
+
+    memset(staged_font_texture_pixels, 0, sizeof(staged_font_texture_pixels));
+    for (index = 0U; index < request->count; ++index) {
+        JimiDooGlyphRecord record;
+        FontCatalogLookupStatus status;
+        const FontCachedGlyph *cached;
+        unsigned int row;
+
+        record = staged_font_records[index];
+        status = fontCatalogLookup(&font_catalog, record.codepoint, &record,
+                                   glyph_scratch, sizeof(glyph_scratch));
+        if (status != FONT_CATALOG_FOUND) {
+            return false;
+        }
+        cached = fontCacheFind(&staged_font_cache, record.codepoint);
+        if (cached == NULL) {
+            return false;
+        }
+        for (row = 0U; row < record.height; ++row) {
+            unsigned int destination =
+                (cached->metric.y + row) * staged_font_cache.atlas_width +
+                cached->metric.x;
+            unsigned int source = row * record.width;
+            memcpy(&staged_font_texture_pixels[destination],
+                   &glyph_scratch[source], record.width);
+        }
+        if (callback != NULL) {
+            callback(index + 1U, request->count, context);
+        }
+    }
+    return true;
+}
+
+static bool uploadStagedFont(void)
+{
+    static const uint16_t catalog_palette[FONT_PALETTE_ENTRIES] = {
+        0U, 0U, 0U, 0U, 0U, 0U, 0U, UINT16_C(0x7FFF)
+    };
+    int staged_texture_id;
+    int previous_texture_id;
+
+    glGenTextures(1, &staged_texture_id);
+    glBindTexture(0, staged_texture_id);
+    if (!glTexImageNtr2D(GL_RGB8_A5, FONT_CACHE_MAX_IMAGE_BYTES /
+                         JIMIDOO_FONT_TEXTURE_HEIGHT,
+                         JIMIDOO_FONT_TEXTURE_HEIGHT, TEXGEN_TEXCOORD,
+                         staged_font_texture_pixels, NULL) ||
+        !glColorTableNtr(FONT_PALETTE_ENTRIES, catalog_palette)) {
+        glDeleteTextures(1, &staged_texture_id);
+        return false;
+    }
+
+    memcpy(font_texture_pixels, staged_font_texture_pixels,
+           sizeof(font_texture_pixels));
+    active_font_cache = staged_font_cache;
+    previous_texture_id = font_texture_id;
+    font_texture_id = staged_texture_id;
+    font_texture_width = staged_font_cache.atlas_width;
+    fontCacheSetActive(&active_font_cache);
+    runtime_font_cache_active = true;
+    if (previous_texture_id >= 0) {
+        glDeleteTextures(1, &previous_texture_id);
+    }
+    return true;
+}
+
+bool graphicsFontPreload(const FontPreloadRequest *request,
+                         FontLoadProgressCallback callback, void *context)
+{
+    unsigned int index;
+
+    if (request == NULL || request->count > FONT_PRELOAD_CAPACITY ||
+        !openFontCatalog()) {
+        return false;
+    }
+    for (index = 0U; index < request->count; ++index) {
+        if (!resolveCatalogRecord(request->codepoints[index],
+                                  &staged_font_records[index])) {
+            return false;
+        }
+    }
+    if (!fontCacheLayout(&staged_font_cache, staged_font_records,
+                         request->count, 1024U, 128U) ||
+        !stageFontPixels(request, callback, context)) {
+        return false;
+    }
+    return uploadStagedFont();
+}
+
+bool graphicsFontContains(uint32_t codepoint)
+{
+    return runtime_font_cache_active &&
+        fontCacheFind(&active_font_cache, codepoint) != NULL;
 }
 
 bool graphicsInit(void)
@@ -83,7 +265,7 @@ bool graphicsInit(void)
     if (!nitroFSInit(NULL)) {
         return false;
     }
-    return loadRuntimeFont();
+    return loadBootstrapFont();
 }
 
 void graphicsFrameBegin(void)
@@ -209,7 +391,7 @@ static void drawGlyphSub(int x, int y, unsigned int scale, uint16_t color,
             }
             int source_x = glyph->x + destination_x * glyph->width / width;
             unsigned int alpha =
-                font_texture_pixels[source_y * JIMIDOO_FONT_ATLAS_WIDTH + source_x] >> 3;
+                font_texture_pixels[source_y * font_texture_width + source_x] >> 3;
             if (alpha != 0) {
                 uint16_t *pixel = &sub_pixels[screen_y * SCREEN_WIDTH + screen_x];
                 *pixel = alphaBlend(*pixel, color, alpha);

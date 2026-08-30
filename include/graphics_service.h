@@ -4,8 +4,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "font_cache.h"
 #include "font_layout.h"
 #include "game_config.h"
+
+typedef void (*FontLoadProgressCallback)(unsigned int loaded,
+                                         unsigned int total,
+                                         void *context);
 
 typedef enum CatAction {
     CAT_ACTION_YOWL,
@@ -47,6 +52,9 @@ static inline int catTextureIndex(CatId cat, CatAction action)
 }
 
 bool graphicsInit(void);
+bool graphicsFontPreload(const FontPreloadRequest *request,
+                         FontLoadProgressCallback callback, void *context);
+bool graphicsFontContains(uint32_t codepoint);
 void graphicsFrameBegin(void);
 void graphicsFrameEnd(void);
 void graphicsTopFillGradient(uint16_t top_left, uint16_t bottom_left,

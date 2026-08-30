@@ -1,0 +1,480 @@
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <filesystem.h>
+#include <gl2d.h>
+#include <nds.h>
+
+#include "font_catalog.h"
+#include "graphics_service.h"
+
+#define TEST_INDEX_PATH "test_font_catalog.index.bin"
+#define TEST_DATA_PATH "test_font_catalog.data.bin"
+#define TEST_BAD_INDEX_PATH "test_font_catalog_bad.index.bin"
+#define TEST_BAD_DATA_PATH "test_font_catalog_bad.data.bin"
+#define TEST_BOOTSTRAP_PATH "test_font_catalog_bootstrap.a5i3.bin"
+#define TEST_BUCKET_ENTRIES (JIMIDOO_GLYPH_BUCKET_COUNT + 1U)
+
+typedef struct FixtureGlyph {
+    uint32_t codepoint;
+    uint32_t data_offset;
+    uint16_t data_length;
+    uint8_t width;
+    uint8_t height;
+    int8_t advance_x;
+    uint8_t flags;
+} FixtureGlyph;
+
+static const FixtureGlyph fixture_glyphs[] = {
+    { UINT32_C(0x20), 0U, 0U, 3U, 0U, 3, 1U },
+    { UINT32_C(0x41), 0U, 2U, 3U, 1U, 4, 0U },
+    { UINT32_C(0x42), 2U, 1U, 2U, 1U, 3, 0U },
+    { UINT32_C(0x732B), 3U, 2U, 2U, 2U, 4, 0U },
+    { UINT32_C(0xFFFD), 5U, 1U, 1U, 1U, 2, 0U }
+};
+
+static const uint8_t fixture_data[] = {
+    0xF1U, 0x80U, 0x8FU, 0x12U, 0x34U, 0xF0U
+};
+
+static unsigned int catalog_read_count;
+static unsigned int upload_read_count;
+static unsigned int first_progress_read_count;
+static unsigned int progress_call_count;
+static unsigned int bootstrap_open_count;
+static unsigned int legacy_atlas_open_count;
+static bool upload_succeeds = true;
+static uint32_t absent_during_upload;
+static int next_texture_id = 10;
+
+static void writeU16(FILE *file, uint16_t value)
+{
+    const uint8_t bytes[] = {
+        (uint8_t)value,
+        (uint8_t)(value >> 8)
+    };
+    assert(fwrite(bytes, 1U, sizeof(bytes), file) == sizeof(bytes));
+}
+
+static void writeU32(FILE *file, uint32_t value)
+{
+    const uint8_t bytes[] = {
+        (uint8_t)value,
+        (uint8_t)(value >> 8),
+        (uint8_t)(value >> 16),
+        (uint8_t)(value >> 24)
+    };
+    assert(fwrite(bytes, 1U, sizeof(bytes), file) == sizeof(bytes));
+}
+
+static uint32_t bucketStart(uint32_t bucket)
+{
+    uint32_t index = 0U;
+    while (index < (uint32_t)(sizeof(fixture_glyphs) /
+                              sizeof(fixture_glyphs[0])) &&
+           (fixture_glyphs[index].codepoint >> 8) < bucket) {
+        ++index;
+    }
+    return index;
+}
+
+static void writeRecord(FILE *file, const FixtureGlyph *glyph)
+{
+    writeU32(file, glyph->codepoint);
+    writeU32(file, glyph->data_offset);
+    writeU16(file, glyph->data_length);
+    writeU16(file, (uint16_t)(glyph->codepoint >> 8));
+    assert(fputc(glyph->width, file) != EOF);
+    assert(fputc(glyph->height, file) != EOF);
+    assert(fputc((uint8_t)glyph->advance_x, file) != EOF);
+    assert(fputc(0, file) != EOF);
+    assert(fputc(0, file) != EOF);
+    assert(fputc(glyph->flags, file) != EOF);
+}
+
+static void writeFixture(const char *index_path, const char *data_path,
+                         uint32_t magic, uint16_t version,
+                         bool truncate_directory)
+{
+    FILE *index_file = fopen(index_path, "wb");
+    FILE *data_file = fopen(data_path, "wb");
+    uint32_t bucket;
+    unsigned int glyph;
+
+    assert(index_file != NULL);
+    assert(data_file != NULL);
+    writeU32(index_file, magic);
+    writeU16(index_file, version);
+    writeU16(index_file, 20U);
+    writeU16(index_file, 24U);
+    writeU16(index_file, JIMIDOO_GLYPH_RECORD_SIZE);
+    writeU32(index_file, (uint32_t)(sizeof(fixture_glyphs) /
+                                    sizeof(fixture_glyphs[0])));
+    writeU32(index_file, JIMIDOO_GLYPH_BUCKET_COUNT);
+    if (truncate_directory) {
+        writeU32(index_file, 0U);
+    }
+    else {
+        for (bucket = 0U; bucket < TEST_BUCKET_ENTRIES; ++bucket) {
+            writeU32(index_file, bucketStart(bucket));
+        }
+        for (glyph = 0U; glyph < sizeof(fixture_glyphs) /
+                                   sizeof(fixture_glyphs[0]); ++glyph) {
+            writeRecord(index_file, &fixture_glyphs[glyph]);
+        }
+    }
+    assert(fwrite(fixture_data, 1U, sizeof(fixture_data), data_file) ==
+           sizeof(fixture_data));
+    assert(fclose(index_file) == 0);
+    assert(fclose(data_file) == 0);
+}
+
+static void writeBootstrapFixture(void)
+{
+    static const uint8_t zeroes[256] = {0U};
+    FILE *file = fopen(TEST_BOOTSTRAP_PATH, "wb");
+    unsigned int chunk;
+
+    assert(file != NULL);
+    for (chunk = 0U; chunk < (256U * 256U) / sizeof(zeroes); ++chunk) {
+        assert(fwrite(zeroes, 1U, sizeof(zeroes), file) == sizeof(zeroes));
+    }
+    assert(fclose(file) == 0);
+}
+
+static void corruptFirstPayloadOffset(const char *index_path)
+{
+    const long first_record = 20L + (long)TEST_BUCKET_ENTRIES * 4L;
+    FILE *file = fopen(index_path, "r+b");
+    assert(file != NULL);
+    assert(fseek(file, first_record + JIMIDOO_GLYPH_RECORD_SIZE + 4L,
+                 SEEK_SET) == 0);
+    writeU32(file, (uint32_t)sizeof(fixture_data));
+    assert(fclose(file) == 0);
+}
+
+static void assertValidLookupReadsOneBucketAndExpandsA5I3(void)
+{
+    FontCatalog catalog;
+    JimiDooGlyphRecord record;
+    uint8_t pixels[3] = {0U, 0U, 0U};
+    unsigned int reads_after_open;
+
+    writeFixture(TEST_INDEX_PATH, TEST_DATA_PATH, JIMIDOO_GLYPH_MAGIC,
+                 JIMIDOO_GLYPH_VERSION, false);
+    catalog_read_count = 0U;
+    assert(fontCatalogOpen(&catalog, TEST_INDEX_PATH, TEST_DATA_PATH));
+    reads_after_open = catalog_read_count;
+    assert(fontCatalogLookup(&catalog, UINT32_C(0x41), &record, pixels,
+                             sizeof(pixels)) == FONT_CATALOG_FOUND);
+    assert(record.codepoint == UINT32_C(0x41));
+    assert(record.bucket == 0U);
+    assert(record.width == 3U);
+    assert(record.height == 1U);
+    assert(pixels[0] == 0xFFU);
+    assert(pixels[1] == 0x17U);
+    assert(pixels[2] == 0x8FU);
+    assert(catalog_read_count == reads_after_open + 2U);
+    fontCatalogClose(&catalog);
+}
+
+static void assertInvalidHeadersAndTruncatedDirectoryAreRejected(void)
+{
+    FontCatalog catalog;
+
+    writeFixture(TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH, UINT32_C(0xDEADBEEF),
+                 JIMIDOO_GLYPH_VERSION, false);
+    assert(!fontCatalogOpen(&catalog, TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH));
+
+    writeFixture(TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH, JIMIDOO_GLYPH_MAGIC,
+                 (uint16_t)(JIMIDOO_GLYPH_VERSION + 1U), false);
+    assert(!fontCatalogOpen(&catalog, TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH));
+
+    writeFixture(TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH, JIMIDOO_GLYPH_MAGIC,
+                 JIMIDOO_GLYPH_VERSION, true);
+    assert(!fontCatalogOpen(&catalog, TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH));
+}
+
+static void assertOutOfRangeOffsetsAndMissingCodepointsAreDistinct(void)
+{
+    FontCatalog catalog;
+    JimiDooGlyphRecord record;
+    uint8_t pixels[3];
+
+    writeFixture(TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH, JIMIDOO_GLYPH_MAGIC,
+                 JIMIDOO_GLYPH_VERSION, false);
+    corruptFirstPayloadOffset(TEST_BAD_INDEX_PATH);
+    assert(fontCatalogOpen(&catalog, TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH));
+    assert(fontCatalogLookup(&catalog, UINT32_C(0x41), &record, pixels,
+                             sizeof(pixels)) == FONT_CATALOG_INVALID);
+    fontCatalogClose(&catalog);
+
+    writeFixture(TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH, JIMIDOO_GLYPH_MAGIC,
+                 JIMIDOO_GLYPH_VERSION, false);
+    assert(fontCatalogOpen(&catalog, TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH));
+    assert(fontCatalogLookup(&catalog, UINT32_C(0x43), &record, NULL, 0U) ==
+           FONT_CATALOG_NOT_FOUND);
+    fontCatalogClose(&catalog);
+}
+
+static void progress(unsigned int loaded, unsigned int total, void *context)
+{
+    unsigned int *last_loaded = context;
+    assert(loaded <= total);
+    assert(loaded >= *last_loaded);
+    if (progress_call_count == 0U) {
+        first_progress_read_count = catalog_read_count;
+    }
+    ++progress_call_count;
+    *last_loaded = loaded;
+}
+
+static void assertPreloadReadsBeforeActivationAndContainsDoesNoIo(void)
+{
+    FontPreloadRequest request;
+    unsigned int last_loaded = 0U;
+    unsigned int reads_after_preload;
+
+    writeFixture(TEST_INDEX_PATH, TEST_DATA_PATH, JIMIDOO_GLYPH_MAGIC,
+                 JIMIDOO_GLYPH_VERSION, false);
+    catalog_read_count = 0U;
+    upload_succeeds = true;
+    absent_during_upload = UINT32_C(0x732B);
+    progress_call_count = 0U;
+    first_progress_read_count = 0U;
+    fontPreloadRequestInit(&request);
+    assert(fontPreloadRequestAddCodepoint(&request, UINT32_C(0x41)));
+    assert(graphicsFontPreload(&request, progress, &last_loaded));
+    assert(last_loaded == fontPreloadRequestCount(&request));
+    assert(progress_call_count == fontPreloadRequestCount(&request));
+    assert(first_progress_read_count < upload_read_count);
+    assert(upload_read_count == catalog_read_count);
+    assert(graphicsFontContains(UINT32_C(0x41)));
+    assert(!graphicsFontContains(UINT32_C(0x42)));
+    reads_after_preload = catalog_read_count;
+    assert(graphicsFontContains(UINT32_C(0x41)));
+    assert(catalog_read_count == reads_after_preload);
+
+    fontPreloadRequestInit(&request);
+    assert(fontPreloadRequestAddCodepoint(&request, UINT32_C(0x42)));
+    upload_succeeds = false;
+    absent_during_upload = UINT32_C(0x732B);
+    assert(!graphicsFontPreload(&request, NULL, NULL));
+    assert(upload_read_count == catalog_read_count);
+    assert(graphicsFontContains(UINT32_C(0x41)));
+    assert(!graphicsFontContains(UINT32_C(0x42)));
+}
+
+static void assertGraphicsInitUsesBootstrapInsteadOfLegacyAtlas(void)
+{
+    writeBootstrapFixture();
+    bootstrap_open_count = 0U;
+    legacy_atlas_open_count = 0U;
+    assert(graphicsInit());
+    assert(bootstrap_open_count == 1U);
+    assert(legacy_atlas_open_count == 0U);
+}
+
+size_t fontCatalogTestFread(void *destination, size_t item_size,
+                            size_t item_count, FILE *file)
+{
+    ++catalog_read_count;
+    return fread(destination, item_size, item_count, file);
+}
+
+FILE *fontCatalogTestFopen(const char *path, const char *mode)
+{
+    bool clone = false;
+    if (strcmp(path, "nitro:/fonts/jimidou_glyph_catalog.index.bin") == 0) {
+        path = TEST_INDEX_PATH;
+        clone = true;
+    }
+    else if (strcmp(path,
+                    "nitro:/fonts/jimidou_glyph_catalog.data.bin") == 0) {
+        path = TEST_DATA_PATH;
+        clone = true;
+    }
+    if (clone) {
+        FILE *source = fopen(path, mode);
+        FILE *copy = tmpfile();
+        uint8_t bytes[256];
+        size_t count;
+
+        assert(source != NULL);
+        assert(copy != NULL);
+        while ((count = fread(bytes, 1U, sizeof(bytes), source)) != 0U) {
+            assert(fwrite(bytes, 1U, count, copy) == count);
+        }
+        assert(ferror(source) == 0);
+        assert(fclose(source) == 0);
+        rewind(copy);
+        return copy;
+    }
+    return fopen(path, mode);
+}
+
+FILE *graphicsTestFopen(const char *path, const char *mode)
+{
+    if (strcmp(path, "nitro:/fonts/jimidou_bootstrap_font.a5i3.bin") == 0) {
+        FILE *source = fopen(TEST_BOOTSTRAP_PATH, mode);
+        FILE *copy = tmpfile();
+        uint8_t bytes[256];
+        size_t count;
+
+        ++bootstrap_open_count;
+        assert(source != NULL);
+        assert(copy != NULL);
+        while ((count = fread(bytes, 1U, sizeof(bytes), source)) != 0U) {
+            assert(fwrite(bytes, 1U, count, copy) == count);
+        }
+        assert(ferror(source) == 0);
+        assert(fclose(source) == 0);
+        rewind(copy);
+        return copy;
+    }
+    if (strcmp(path, "nitro:/fonts/jimidou_font.a5i3.bin") == 0 ||
+        strcmp(path, "nitro:/fonts/jimidou_font.pal.bin") == 0) {
+        ++legacy_atlas_open_count;
+    }
+    return fopen(path, mode);
+}
+
+void glGenTextures(int count, int *texture_ids)
+{
+    assert(count == 1);
+    *texture_ids = next_texture_id++;
+}
+
+void glBindTexture(int target, int texture_id)
+{
+    (void)target;
+    (void)texture_id;
+}
+
+int glTexImageNtr2D(int type, int width, int height, int parameters,
+                    const void *texture, const void *palette)
+{
+    (void)type;
+    (void)parameters;
+    (void)texture;
+    (void)palette;
+    assert((width == 1024 && height == 128) ||
+           (width == 256 && height == 256));
+    upload_read_count = catalog_read_count;
+    assert(!graphicsFontContains(absent_during_upload));
+    return upload_succeeds;
+}
+
+int glColorTableNtr(int count, const uint16_t *palette)
+{
+    assert(count == 8);
+    assert(palette[7] == UINT16_C(0x7FFF));
+    return upload_succeeds;
+}
+
+int glDeleteTextures(int count, int *texture_ids)
+{
+    (void)texture_ids;
+    assert(count == 1);
+    return 1;
+}
+
+bool nitroFSInit(const char *path)
+{
+    (void)path;
+    return true;
+}
+
+void powerOn(int flags) { (void)flags; }
+void lcdMainOnTop(void) { }
+void glScreen2D(void) { }
+void videoSetMode(int mode) { (void)mode; }
+void videoSetModeSub(int mode) { (void)mode; }
+void vramSetBankA(int mode) { (void)mode; }
+void vramSetBankB(int mode) { (void)mode; }
+void vramSetBankC(int mode) { (void)mode; }
+void vramSetBankD(int mode) { (void)mode; }
+void vramSetBankE(int mode) { (void)mode; }
+
+int bgInitSub(int layer, int type, int size, int map_base, int tile_base)
+{
+    (void)layer;
+    (void)type;
+    (void)size;
+    (void)map_base;
+    (void)tile_base;
+    return 0;
+}
+
+void *bgGetGfxPtr(int background)
+{
+    static uint16_t pixels[256 * 256];
+    (void)background;
+    return pixels;
+}
+
+void glBegin2D(void) { }
+void glEnd2D(void) { }
+void glFlush(int mode) { (void)mode; }
+
+void glBoxFilledGradient(int x1, int y1, int x2, int y2,
+                         uint16_t top_left, uint16_t bottom_left,
+                         uint16_t bottom_right, uint16_t top_right)
+{
+    (void)x1;
+    (void)y1;
+    (void)x2;
+    (void)y2;
+    (void)top_left;
+    (void)bottom_left;
+    (void)bottom_right;
+    (void)top_right;
+}
+
+void glBoxFilled(int x1, int y1, int x2, int y2, uint16_t color)
+{
+    (void)x1;
+    (void)y1;
+    (void)x2;
+    (void)y2;
+    (void)color;
+}
+
+void glPolyFmt(int format) { (void)format; }
+void glColor(uint16_t color) { (void)color; }
+void glSprite(int x, int y, int flip, const glImage *image)
+{
+    (void)x;
+    (void)y;
+    (void)flip;
+    (void)image;
+}
+
+void glSpriteScaleXY(int x, int y, int scale_x, int scale_y, int flip,
+                     const glImage *image)
+{
+    (void)x;
+    (void)y;
+    (void)scale_x;
+    (void)scale_y;
+    (void)flip;
+    (void)image;
+}
+
+int main(void)
+{
+    assertGraphicsInitUsesBootstrapInsteadOfLegacyAtlas();
+    assertValidLookupReadsOneBucketAndExpandsA5I3();
+    assertInvalidHeadersAndTruncatedDirectoryAreRejected();
+    assertOutOfRangeOffsetsAndMissingCodepointsAreDistinct();
+    assertPreloadReadsBeforeActivationAndContainsDoesNoIo();
+    remove(TEST_INDEX_PATH);
+    remove(TEST_DATA_PATH);
+    remove(TEST_BAD_INDEX_PATH);
+    remove(TEST_BAD_DATA_PATH);
+    remove(TEST_BOOTSTRAP_PATH);
+    return 0;
+}

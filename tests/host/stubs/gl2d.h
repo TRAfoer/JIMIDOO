@@ -15,7 +15,10 @@ typedef struct glImage {
     int textureID;
 } glImage;
 
+typedef int32_t s32;
+
 #define GL_RGB256 1
+#define GL_RGB8_A5 2
 #define TEXGEN_TEXCOORD 2
 #define GL_TEXTURE_COLOR0_TRANSPARENT 4
 #define GL_FLIP_NONE (1 << 0)
@@ -32,6 +35,19 @@ int glLoadTileSet(glImage *sprite, int tile_width, int tile_height,
                   int palette_width, const void *palette,
                   const void *texture);
 int glDeleteTextures(int count, int *texture_ids);
+void glGenTextures(int count, int *texture_ids);
+void glBindTexture(int target, int texture_id);
+int glTexImageNtr2D(int type, int width, int height, int parameters,
+                    const void *texture, const void *palette);
+int glColorTableNtr(int count, const uint16_t *palette);
+void glScreen2D(void);
+void glBegin2D(void);
+void glEnd2D(void);
+void glFlush(int mode);
+void glBoxFilledGradient(int x1, int y1, int x2, int y2,
+                         uint16_t top_left, uint16_t bottom_left,
+                         uint16_t bottom_right, uint16_t top_right);
+void glBoxFilled(int x1, int y1, int x2, int y2, uint16_t color);
 void glPolyFmt(int format);
 void glColor(uint16_t color);
 void glSprite(int x, int y, int flip, const glImage *image);

@@ -9,6 +9,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import zlib
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
@@ -18,6 +19,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
 from build_glyph_catalog import (  # noqa: E402 - imported after tools path setup
+    JIMIDOO_BOOTSTRAP_MAGIC,
+    JIMIDOO_BOOTSTRAP_VERSION,
+    JIMIDOO_GLYPH_DATA_MAGIC,
     JIMIDOO_GLYPH_MAGIC,
     JIMIDOO_GLYPH_RECORD_SIZE,
     JIMIDOO_GLYPH_VERSION,
@@ -29,7 +33,9 @@ from build_glyph_catalog import (  # noqa: E402 - imported after tools path setu
 
 
 FONT = ROOT / "assets_src" / "fonts" / "FZG_CN.ttf"
-INDEX_HEADER = struct.Struct("<4sHHHHII")
+INDEX_HEADER = struct.Struct("<4sHHHHIIIII")
+DATA_HEADER = struct.Struct("<4sHHIHHII")
+BOOTSTRAP_HEADER = struct.Struct("<4sHHIHHHHII")
 RECORD = struct.Struct("<IIHHBBbbbB")
 BOOTSTRAP_METRIC = re.compile(
     r"\{ 0x([0-9A-F]+), (\d+), (\d+), (\d+), (\d+), "
@@ -38,6 +44,7 @@ BOOTSTRAP_METRIC = re.compile(
 LOADING_BOOTSTRAP_TEXT = (
     "前往巷口...当前载入项目Entering the alley...Current item"
     "TitlePre-battleRewardsCat selectorCrisis selectorBattleDebug"
+    "文字过多字形载入失败Too much textGlyph loading failed"
 )
 
 
@@ -68,6 +75,7 @@ class Catalog:
     header: Header
     records: tuple[Record, ...]
     buckets: tuple[int, ...]
+    payload: bytes
 
 
 def build_fixture_font(output: Path, characters: str) -> Path:
@@ -96,9 +104,10 @@ def build_fixture_catalog(directory: Path, characters: str) -> tuple[Path, Path]
 
 def parse_catalog(index_path: Path, data_path: Path) -> Catalog:
     contents = index_path.read_bytes()
-    magic, version, header_size, pixel_size, record_size, record_count, bucket_count = (
-        INDEX_HEADER.unpack_from(contents)
-    )
+    data_contents = data_path.read_bytes()
+    (magic, version, header_size, pixel_size, record_size, record_count,
+     bucket_count, data_file_size, data_payload_size,
+     data_crc32) = INDEX_HEADER.unpack_from(contents)
     assert magic == JIMIDOO_GLYPH_MAGIC
     assert version == JIMIDOO_GLYPH_VERSION
     assert header_size == INDEX_HEADER.size
@@ -112,8 +121,25 @@ def parse_catalog(index_path: Path, data_path: Path) -> Catalog:
         for number in range(record_count)
     )
     assert records_offset + record_count * record_size == len(contents)
-    assert data_path.is_file()
-    return Catalog(Header(pixel_size, record_size, record_count, bucket_count), records, buckets)
+    (data_magic, data_version, data_header_size, declared_payload_size,
+     data_pixel_size, bits_per_pixel, data_record_count,
+     declared_crc32) = DATA_HEADER.unpack_from(data_contents)
+    payload = data_contents[data_header_size:]
+    assert data_magic == JIMIDOO_GLYPH_DATA_MAGIC
+    assert data_version == JIMIDOO_GLYPH_VERSION
+    assert data_header_size == DATA_HEADER.size
+    assert declared_payload_size == len(payload) == data_payload_size
+    assert data_pixel_size == pixel_size
+    assert bits_per_pixel == 4
+    assert data_record_count == record_count
+    assert data_file_size == len(data_contents)
+    assert declared_crc32 == data_crc32 == zlib.crc32(payload)
+    return Catalog(
+        Header(pixel_size, record_size, record_count, bucket_count),
+        records,
+        buckets,
+        payload,
+    )
 
 
 class GlyphCatalogTest(unittest.TestCase):
@@ -146,7 +172,7 @@ class GlyphCatalogTest(unittest.TestCase):
             self.assertTrue(all(parsed.buckets[index] <= parsed.buckets[index + 1]
                                 for index in range(len(parsed.buckets) - 1)))
             self.assertTrue(all(record.bucket == record.codepoint >> 8 for record in parsed.records))
-            self.assertTrue(all(record.data_offset + record.data_length <= len(data.read_bytes())
+            self.assertTrue(all(record.data_offset + record.data_length <= len(parsed.payload)
                                 for record in parsed.records))
             self.assertTrue(all(record.data_length == (record.width * record.height + 1) // 2
                                 for record in parsed.records))
@@ -160,11 +186,23 @@ class GlyphCatalogTest(unittest.TestCase):
             build_bootstrap(FONT, first_image, first_header)
             build_bootstrap(FONT, second_image, second_header)
 
-            image = first_image.read_bytes()
+            image_file = first_image.read_bytes()
             header = first_header.read_text(encoding="utf-8")
-            self.assertEqual(image, second_image.read_bytes())
+            self.assertEqual(image_file, second_image.read_bytes())
             self.assertEqual(header, second_header.read_text(encoding="utf-8"))
-            self.assertEqual(len(image), 256 * 256)
+            (magic, version, header_size, payload_size, width, height,
+             pixel_size, palette_index, glyph_count,
+             payload_crc32) = BOOTSTRAP_HEADER.unpack_from(image_file)
+            image = image_file[header_size:]
+            self.assertEqual(magic, JIMIDOO_BOOTSTRAP_MAGIC)
+            self.assertEqual(version, JIMIDOO_BOOTSTRAP_VERSION)
+            self.assertEqual(header_size, BOOTSTRAP_HEADER.size)
+            self.assertEqual(payload_size, 256 * 256)
+            self.assertEqual((width, height, pixel_size), (256, 256, 24))
+            self.assertEqual(palette_index, 7)
+            self.assertEqual(glyph_count, len(BOOTSTRAP_METRIC.findall(header)))
+            self.assertEqual(payload_crc32, zlib.crc32(image))
+            self.assertEqual(len(image), payload_size)
             metrics = {
                 int(values[0], 16): tuple(int(value) for value in values[1:])
                 for values in BOOTSTRAP_METRIC.findall(header)
@@ -185,6 +223,7 @@ class GlyphCatalogTest(unittest.TestCase):
                     f"bootstrap U+{codepoint:04X} has no alpha coverage",
                 )
             self.assertTrue(any(byte >> 3 for byte in image))
+            self.assertTrue(all((byte & 7) == 7 for byte in image if byte != 0))
 
 
 if __name__ == "__main__":

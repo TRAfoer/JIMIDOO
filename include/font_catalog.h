@@ -23,6 +23,8 @@ typedef struct FontCatalog {
     uint32_t record_count;
     uint32_t index_size;
     uint32_t data_size;
+    uint32_t data_payload_offset;
+    uint32_t data_payload_size;
     bool is_open;
 } FontCatalog;
 

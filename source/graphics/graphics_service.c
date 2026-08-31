@@ -58,14 +58,61 @@ static int font_texture_id = -1;
 static unsigned int font_texture_width = JIMIDOO_BOOTSTRAP_FONT_WIDTH;
 static uint16_t *sub_pixels;
 
-static bool readExactFile(const char *path, void *destination, size_t size)
+static uint16_t readU16(const uint8_t *bytes)
 {
-    FILE *file = graphicsFopen(path, "rb");
+    return (uint16_t)((uint16_t)bytes[0] |
+                      (uint16_t)((uint16_t)bytes[1] << 8));
+}
+
+static uint32_t readU32(const uint8_t *bytes)
+{
+    return (uint32_t)bytes[0] |
+        ((uint32_t)bytes[1] << 8) |
+        ((uint32_t)bytes[2] << 16) |
+        ((uint32_t)bytes[3] << 24);
+}
+
+static uint32_t crc32(const uint8_t *bytes, size_t size)
+{
+    uint32_t crc = UINT32_C(0xFFFFFFFF);
+    size_t index;
+
+    for (index = 0U; index < size; ++index) {
+        unsigned int bit;
+
+        crc ^= bytes[index];
+        for (bit = 0U; bit < 8U; ++bit) {
+            uint32_t mask = (uint32_t)-(int32_t)(crc & 1U);
+            crc = (crc >> 1) ^ (UINT32_C(0xEDB88320) & mask);
+        }
+    }
+    return ~crc;
+}
+
+static bool readBootstrapFont(void)
+{
+    uint8_t header[JIMIDOO_BOOTSTRAP_HEADER_SIZE];
+    FILE *file = graphicsFopen(FONT_BOOTSTRAP_IMAGE_PATH, "rb");
+    bool valid;
+
     if (file == NULL) {
         return false;
     }
-
-    bool valid = fread(destination, 1, size, file) == size && fgetc(file) == EOF;
+    valid = fread(header, 1U, sizeof(header), file) == sizeof(header) &&
+        readU32(&header[0]) == JIMIDOO_BOOTSTRAP_MAGIC &&
+        readU16(&header[4]) == JIMIDOO_BOOTSTRAP_VERSION &&
+        readU16(&header[6]) == JIMIDOO_BOOTSTRAP_HEADER_SIZE &&
+        readU32(&header[8]) == FONT_BOOTSTRAP_IMAGE_SIZE &&
+        readU16(&header[12]) == JIMIDOO_BOOTSTRAP_FONT_WIDTH &&
+        readU16(&header[14]) == JIMIDOO_BOOTSTRAP_FONT_HEIGHT &&
+        readU16(&header[16]) == JIMIDOO_BOOTSTRAP_PIXEL_SIZE &&
+        readU16(&header[18]) == JIMIDOO_BOOTSTRAP_PALETTE_INDEX &&
+        readU32(&header[20]) == JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT &&
+        fread(bootstrap_font_pixels, 1U, FONT_BOOTSTRAP_IMAGE_SIZE, file) ==
+            FONT_BOOTSTRAP_IMAGE_SIZE &&
+        fgetc(file) == EOF &&
+        readU32(&header[24]) ==
+            crc32(bootstrap_font_pixels, FONT_BOOTSTRAP_IMAGE_SIZE);
     fclose(file);
     return valid;
 }
@@ -103,8 +150,7 @@ static bool loadBootstrapFont(void)
         JIMIDOO_BOOTSTRAP_FONT_PALETTE_COLOR
     };
 
-    if (!readExactFile(FONT_BOOTSTRAP_IMAGE_PATH, bootstrap_font_pixels,
-                       FONT_BOOTSTRAP_IMAGE_SIZE)) {
+    if (!readBootstrapFont()) {
         return false;
     }
     memcpy(font_texture_pixels, bootstrap_font_pixels,
@@ -216,28 +262,45 @@ static bool uploadStagedFont(void)
     return true;
 }
 
-bool graphicsFontPreload(const FontPreloadRequest *request,
-                         FontLoadProgressCallback callback, void *context)
+GraphicsFontPreloadStatus graphicsFontPreload(
+    const FontPreloadRequest *request, FontLoadProgressCallback callback,
+    void *context)
 {
     unsigned int index;
+    GraphicsFontPreloadStatus status;
 
-    if (request == NULL || request->count > FONT_PRELOAD_CAPACITY ||
-        !openFontCatalog()) {
-        return false;
+    if (request == NULL) {
+        return GRAPHICS_FONT_PRELOAD_INVALID_REQUEST;
+    }
+    if (request->count > FONT_PRELOAD_CAPACITY) {
+        return GRAPHICS_FONT_PRELOAD_WORKING_SET_TOO_LARGE;
+    }
+    if (!openFontCatalog()) {
+        return GRAPHICS_FONT_PRELOAD_CATALOG_ERROR;
     }
     for (index = 0U; index < request->count; ++index) {
         if (!resolveCatalogRecord(request->codepoints[index],
                                   &staged_font_records[index])) {
-            return false;
+            status = GRAPHICS_FONT_PRELOAD_CATALOG_ERROR;
+            goto close_catalog;
         }
     }
     if (!fontCacheLayout(&staged_font_cache, staged_font_records,
                          request->count, FONT_RUNTIME_TEXTURE_WIDTH,
-                         FONT_RUNTIME_TEXTURE_HEIGHT) ||
-        !stageFontPixels(request, callback, context)) {
-        return false;
+                         FONT_RUNTIME_TEXTURE_HEIGHT)) {
+        status = GRAPHICS_FONT_PRELOAD_WORKING_SET_TOO_LARGE;
+        goto close_catalog;
     }
-    return uploadStagedFont();
+    if (!stageFontPixels(request, callback, context)) {
+        status = GRAPHICS_FONT_PRELOAD_CATALOG_ERROR;
+        goto close_catalog;
+    }
+    status = uploadStagedFont() ? GRAPHICS_FONT_PRELOAD_OK :
+                                  GRAPHICS_FONT_PRELOAD_UPLOAD_ERROR;
+
+close_catalog:
+    fontCatalogClose(&font_catalog);
+    return status;
 }
 
 bool graphicsFontContains(uint32_t codepoint)

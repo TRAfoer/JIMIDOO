@@ -18,6 +18,8 @@ static void *loading_wait_context;
 static unsigned int loading_vblanks;
 static unsigned int loading_segments;
 static bool loading_active;
+static bool loading_failed;
+static LoadingSceneFailure loading_failure;
 
 static void drawBuilding(int x, int y, int width, int height,
                          uint16_t wall, uint16_t window)
@@ -76,6 +78,10 @@ static void drawTopAlley(void)
 static void drawSubProgress(void)
 {
     const char *heading = textGet(TEXT_LOADING_HEADING);
+    const char *failure_text = loading_failure ==
+            LOADING_SCENE_FAILURE_TEXT_CAPACITY ?
+        textGet(TEXT_LOADING_ERROR_TOO_MUCH_TEXT) :
+        textGet(TEXT_LOADING_ERROR_GLYPH_LOAD);
     char item_line[96];
     unsigned int segment;
     uint16_t cream = RGB15(31, 29, 23);
@@ -88,6 +94,11 @@ static void drawSubProgress(void)
     graphicsSubFillRect(10, 18, 236, 156, RGB15(8, 6, 12));
     graphicsSubFillRect(10, 18, 236, 3, gold);
     graphicsBootstrapTextDrawSub(20, 45, FONT_SCALE_HALF, cream, heading);
+    if (loading_failed) {
+        graphicsBootstrapTextDrawSub(20, 91, FONT_SCALE_HALF, gold,
+                                     failure_text);
+        return;
+    }
     graphicsBootstrapTextDrawSub(20, 91, FONT_SCALE_HALF, gold, item_line);
     graphicsSubFillRect(17, 137, 222, 24, RGB15(2, 2, 5));
     for (segment = 0u; segment < loading_segments; ++segment) {
@@ -116,6 +127,7 @@ void loadingSceneBegin(Language language, const char *item,
     loading_vblanks = 0u;
     loading_segments = 0u;
     loading_active = true;
+    loading_failed = false;
     drawAndWait();
 }
 
@@ -125,7 +137,7 @@ void loadingSceneReport(unsigned int loaded, unsigned int total,
     unsigned int segments;
 
     (void)context;
-    if (!loading_active || total == 0u) {
+    if (!loading_active || loading_failed || total == 0u) {
         return;
     }
     if (loaded > total) {
@@ -138,9 +150,21 @@ void loadingSceneReport(unsigned int loaded, unsigned int total,
     }
 }
 
+void loadingSceneFail(LoadingSceneFailure failure)
+{
+    if (!loading_active || loading_failed) {
+        return;
+    }
+    loading_failure = failure == LOADING_SCENE_FAILURE_TEXT_CAPACITY ?
+        LOADING_SCENE_FAILURE_TEXT_CAPACITY :
+        LOADING_SCENE_FAILURE_GLYPH_LOAD;
+    loading_failed = true;
+    drawAndWait();
+}
+
 void loadingSceneFinish(void)
 {
-    if (!loading_active) {
+    if (!loading_active || loading_failed) {
         return;
     }
     loading_segments = LOADING_PROGRESS_SEGMENTS;

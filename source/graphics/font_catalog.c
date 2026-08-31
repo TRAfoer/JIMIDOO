@@ -4,7 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#define FONT_CATALOG_HEADER_SIZE 20U
+#define FONT_CATALOG_HEADER_SIZE JIMIDOO_GLYPH_INDEX_HEADER_SIZE
+#define FONT_CATALOG_DATA_HEADER_SIZE JIMIDOO_GLYPH_DATA_HEADER_SIZE
 #define FONT_CATALOG_DIRECTORY_BYTES \
     ((JIMIDOO_GLYPH_BUCKET_COUNT + 1U) * 4U)
 #define FONT_CATALOG_DECODE_CHUNK 256U
@@ -66,6 +67,42 @@ static bool readExactAt(FILE *file, uint32_t file_size, uint32_t offset,
     return size == 0U || catalogFread(destination, 1U, size, file) == size;
 }
 
+static bool crc32At(FILE *file, uint32_t file_size, uint32_t offset,
+                    uint32_t size, uint32_t *result)
+{
+    uint8_t bytes[FONT_CATALOG_DECODE_CHUNK];
+    uint32_t crc = UINT32_C(0xFFFFFFFF);
+    uint32_t consumed = 0U;
+
+    if (result == NULL) {
+        return false;
+    }
+    while (consumed < size) {
+        uint32_t chunk_size = size - consumed;
+        uint32_t index;
+
+        if (chunk_size > sizeof(bytes)) {
+            chunk_size = sizeof(bytes);
+        }
+        if (!readExactAt(file, file_size, offset + consumed, bytes,
+                         chunk_size)) {
+            return false;
+        }
+        for (index = 0U; index < chunk_size; ++index) {
+            unsigned int bit;
+
+            crc ^= bytes[index];
+            for (bit = 0U; bit < 8U; ++bit) {
+                uint32_t mask = (uint32_t)-(int32_t)(crc & 1U);
+                crc = (crc >> 1) ^ (UINT32_C(0xEDB88320) & mask);
+            }
+        }
+        consumed += chunk_size;
+    }
+    *result = ~crc;
+    return true;
+}
+
 static bool validDirectory(const FontCatalog *catalog)
 {
     uint32_t bucket;
@@ -115,7 +152,12 @@ bool fontCatalogOpen(FontCatalog *catalog, const char *index_path,
                      const char *data_path)
 {
     uint8_t header[FONT_CATALOG_HEADER_SIZE];
+    uint8_t data_header[FONT_CATALOG_DATA_HEADER_SIZE];
     uint32_t expected_index_size;
+    uint32_t index_data_size;
+    uint32_t index_payload_size;
+    uint32_t index_payload_crc;
+    uint32_t computed_payload_crc;
 
     if (catalog == NULL || index_path == NULL || data_path == NULL) {
         return false;
@@ -130,19 +172,38 @@ bool fontCatalogOpen(FontCatalog *catalog, const char *index_path,
         !fileSize((FILE *)catalog->index_file, &catalog->index_size) ||
         !fileSize((FILE *)catalog->data_file, &catalog->data_size) ||
         !readExactAt((FILE *)catalog->index_file, catalog->index_size, 0U,
-                     header, sizeof(header))) {
+                     header, sizeof(header)) ||
+        !readExactAt((FILE *)catalog->data_file, catalog->data_size, 0U,
+                     data_header, sizeof(data_header))) {
         fontCatalogClose(catalog);
         return false;
     }
     catalog->record_count = readU32(&header[12]);
     catalog->records_offset = FONT_CATALOG_HEADER_SIZE +
         FONT_CATALOG_DIRECTORY_BYTES;
+    index_data_size = readU32(&header[20]);
+    index_payload_size = readU32(&header[24]);
+    index_payload_crc = readU32(&header[28]);
+    catalog->data_payload_offset = readU16(&data_header[6]);
+    catalog->data_payload_size = readU32(&data_header[8]);
     if (readU32(&header[0]) != JIMIDOO_GLYPH_MAGIC ||
         readU16(&header[4]) != JIMIDOO_GLYPH_VERSION ||
         readU16(&header[6]) != FONT_CATALOG_HEADER_SIZE ||
         readU16(&header[8]) != FONT_CATALOG_PIXEL_SIZE ||
         readU16(&header[10]) != JIMIDOO_GLYPH_RECORD_SIZE ||
         readU32(&header[16]) != JIMIDOO_GLYPH_BUCKET_COUNT ||
+        readU32(&data_header[0]) != JIMIDOO_GLYPH_DATA_MAGIC ||
+        readU16(&data_header[4]) != JIMIDOO_GLYPH_VERSION ||
+        catalog->data_payload_offset != FONT_CATALOG_DATA_HEADER_SIZE ||
+        readU16(&data_header[12]) != FONT_CATALOG_PIXEL_SIZE ||
+        readU16(&data_header[14]) != JIMIDOO_GLYPH_DATA_BITS_PER_PIXEL ||
+        readU32(&data_header[16]) != catalog->record_count ||
+        readU32(&data_header[20]) != index_payload_crc ||
+        index_data_size != catalog->data_size ||
+        index_payload_size != catalog->data_payload_size ||
+        catalog->data_payload_offset > catalog->data_size ||
+        catalog->data_payload_size !=
+            catalog->data_size - catalog->data_payload_offset ||
         catalog->record_count >
             (UINT32_MAX - catalog->records_offset) /
                 JIMIDOO_GLYPH_RECORD_SIZE) {
@@ -152,6 +213,10 @@ bool fontCatalogOpen(FontCatalog *catalog, const char *index_path,
     expected_index_size = catalog->records_offset +
         catalog->record_count * JIMIDOO_GLYPH_RECORD_SIZE;
     if (catalog->index_size != expected_index_size ||
+        !crc32At((FILE *)catalog->data_file, catalog->data_size,
+                 catalog->data_payload_offset, catalog->data_payload_size,
+                 &computed_payload_crc) ||
+        computed_payload_crc != index_payload_crc ||
         !readDirectory(catalog) || !validDirectory(catalog)) {
         fontCatalogClose(catalog);
         return false;
@@ -195,8 +260,9 @@ static bool validRecord(const FontCatalog *catalog,
 
     return record->bucket == bucket && record->codepoint >> 8 == bucket &&
         record->data_length == packed_size &&
-        record->data_offset <= catalog->data_size &&
-        record->data_length <= catalog->data_size - record->data_offset;
+        record->data_offset <= catalog->data_payload_size &&
+        record->data_length <=
+            catalog->data_payload_size - record->data_offset;
 }
 
 static uint8_t expandNibble(uint8_t coverage)
@@ -233,7 +299,9 @@ static bool readPixels(FontCatalog *catalog,
             chunk_size = sizeof(packed);
         }
         if (!readExactAt((FILE *)catalog->data_file, catalog->data_size,
-                         record->data_offset + packed_read, packed,
+                         catalog->data_payload_offset + record->data_offset +
+                             packed_read,
+                         packed,
                          chunk_size)) {
             return false;
         }

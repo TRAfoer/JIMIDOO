@@ -8,7 +8,7 @@
 #include "generated/jimidou_glyph_format.h"
 
 #define FONT_PRELOAD_CAPACITY 1024U
-#define FONT_PRELOAD_MANDATORY_COUNT 2U
+#define FONT_PRELOAD_MANDATORY_COUNT 19U
 #define FONT_CACHE_MAX_GLYPHS FONT_PRELOAD_CAPACITY
 #define FONT_CACHE_MAX_IMAGE_BYTES (128U * 1024U)
 
@@ -48,5 +48,6 @@ const FontCachedGlyph *fontCacheResolve(const FontCache *cache,
 void fontCacheSetActive(const FontCache *cache);
 bool fontCacheHasActive(void);
 const JimiDooGlyphMetric *fontCacheActiveResolve(uint32_t codepoint);
+unsigned int fontCacheMissCount(void);
 
 #endif

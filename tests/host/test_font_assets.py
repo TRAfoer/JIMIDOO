@@ -8,12 +8,19 @@ import struct
 import sys
 import tempfile
 import unittest
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
 from build_glyph_catalog import (  # noqa: E402 - imported after tools path setup
     BUCKET_COUNT,
+    DATA_BITS_PER_PIXEL,
+    DATA_HEADER,
+    INDEX_HEADER,
+    JIMIDOO_GLYPH_DATA_MAGIC,
+    JIMIDOO_GLYPH_MAGIC,
+    JIMIDOO_GLYPH_VERSION,
     build_bootstrap,
     build_catalog,
     complete_codepoints,
@@ -26,7 +33,6 @@ DATA = ROOT / "nitrofs" / "fonts" / "jimidou_glyph_catalog.data.bin"
 BOOTSTRAP_IMAGE = ROOT / "nitrofs" / "fonts" / "jimidou_bootstrap_font.a5i3.bin"
 BOOTSTRAP_HEADER = ROOT / "include" / "generated" / "jimidou_bootstrap_font.h"
 FORMAT_HEADER = ROOT / "include" / "generated" / "jimidou_glyph_format.h"
-INDEX_HEADER = struct.Struct("<4sHHHHII")
 RECORD = struct.Struct("<IIHHBBbbbB")
 
 
@@ -58,11 +64,12 @@ class FontArtifactTest(unittest.TestCase):
 
         index_contents = INDEX.read_bytes()
         data_contents = DATA.read_bytes()
-        magic, version, header_size, pixel_size, record_size, record_count, bucket_count = (
+        (magic, version, header_size, pixel_size, record_size, record_count,
+         bucket_count, data_file_size, data_payload_size, payload_crc32) = (
             INDEX_HEADER.unpack_from(index_contents)
         )
-        self.assertEqual(magic, b"JGC1")
-        self.assertEqual(version, 1)
+        self.assertEqual(magic, JIMIDOO_GLYPH_MAGIC)
+        self.assertEqual(version, JIMIDOO_GLYPH_VERSION)
         self.assertEqual(header_size, INDEX_HEADER.size)
         self.assertEqual(pixel_size, 24)
         self.assertEqual(record_size, RECORD.size)
@@ -71,6 +78,21 @@ class FontArtifactTest(unittest.TestCase):
         self.assertEqual(
             len(index_contents), records_offset + record_count * record_size
         )
+        (data_magic, data_version, data_header_size, declared_payload_size,
+         data_pixel_size, bits_per_pixel, data_record_count,
+         declared_payload_crc32) = DATA_HEADER.unpack_from(data_contents)
+        payload = data_contents[data_header_size:]
+        self.assertEqual(data_magic, JIMIDOO_GLYPH_DATA_MAGIC)
+        self.assertEqual(data_version, JIMIDOO_GLYPH_VERSION)
+        self.assertEqual(data_header_size, DATA_HEADER.size)
+        self.assertEqual(data_file_size, len(data_contents))
+        self.assertEqual(data_payload_size, len(payload))
+        self.assertEqual(declared_payload_size, len(payload))
+        self.assertEqual(data_pixel_size, pixel_size)
+        self.assertEqual(bits_per_pixel, DATA_BITS_PER_PIXEL)
+        self.assertEqual(data_record_count, record_count)
+        self.assertEqual(payload_crc32, zlib.crc32(payload))
+        self.assertEqual(declared_payload_crc32, payload_crc32)
         bucket_starts = struct.unpack_from(
             f"<{bucket_count + 1}I", index_contents, header_size
         )
@@ -94,16 +116,17 @@ class FontArtifactTest(unittest.TestCase):
             self.assertEqual(bucket, codepoint >> 8)
             expected_length = (width * height + 1) // 2
             self.assertEqual(data_length, expected_length)
-            self.assertLessEqual(data_offset + data_length, len(data_contents))
+            self.assertLessEqual(data_offset + data_length, len(payload))
             self.assertIn(flags, (0, 1))
-            coverage = data_contents[data_offset:data_offset + data_length]
+            coverage = payload[data_offset:data_offset + data_length]
             has_coverage = any(byte & 0xFF for byte in coverage)
             self.assertEqual(flags == 0, has_coverage)
 
     def test_catalog_matches_the_complete_displayable_24px_source_font_cmap(self) -> None:
         """Dropping any displayable source cmap entry must fail this release check."""
         contents = INDEX.read_bytes()
-        _, _, header_size, pixel_size, record_size, record_count, bucket_count = (
+        (_, _, header_size, pixel_size, record_size, record_count,
+         bucket_count, _data_file_size, _data_payload_size, _payload_crc32) = (
             INDEX_HEADER.unpack_from(contents)
         )
         records_offset = header_size + (bucket_count + 1) * 4

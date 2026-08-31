@@ -184,6 +184,12 @@ uint32_t battleScenePresentationCooldown(uint32_t cooldown_frames,
     return cooldown_frames;
 }
 
+void battleSceneReleaseGraphics(void)
+{
+    catTexturesReset();
+    battleBackgroundReset();
+}
+
 #ifdef __NDS__
 
 #include <stddef.h>
@@ -307,7 +313,7 @@ BattleResult battleSceneRun(const BattleSetup *setup)
     if (!battleBackgroundLoad(background) ||
         !catTexturesLoad(setup->player_cat) ||
         !catTexturesLoad(setup->enemy_cat)) {
-        battleBackgroundReset();
+        battleSceneReleaseGraphics();
         return BATTLE_ABORTED;
     }
 
@@ -390,7 +396,7 @@ BattleResult battleSceneRun(const BattleSetup *setup)
 
     BattleResult result = battle.winner == SIDE_PLAYER ? BATTLE_PLAYER_WIN :
                                                          BATTLE_PLAYER_DEAD;
-    battleBackgroundReset();
+    battleSceneReleaseGraphics();
     return result;
 }
 

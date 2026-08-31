@@ -94,6 +94,7 @@ bool battleSceneLifecycleAfterFrame(BattleSceneLifecycle *lifecycle,
                                     bool battle_finished);
 uint32_t battleScenePresentationCooldown(uint32_t cooldown_frames,
                                          bool tick_already_advanced);
+void battleSceneReleaseGraphics(void);
 void battleHudInit(BattleHud *hud);
 void battleHudDraw(BattleHud *hud, const BattleState *battle);
 

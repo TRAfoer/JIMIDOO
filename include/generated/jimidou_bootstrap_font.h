@@ -16,8 +16,13 @@ typedef struct JimiDooBootstrapGlyphMetric {
 
 #define JIMIDOO_BOOTSTRAP_FONT_WIDTH 256
 #define JIMIDOO_BOOTSTRAP_FONT_HEIGHT 256
-#define JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT 105
+#define JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT 112
 #define JIMIDOO_BOOTSTRAP_FONT_PALETTE_COLOR UINT16_C(0x7FFF)
+#define JIMIDOO_BOOTSTRAP_MAGIC UINT32_C(0x3146424A)
+#define JIMIDOO_BOOTSTRAP_VERSION 1
+#define JIMIDOO_BOOTSTRAP_HEADER_SIZE 28
+#define JIMIDOO_BOOTSTRAP_PALETTE_INDEX 7
+#define JIMIDOO_BOOTSTRAP_PIXEL_SIZE 24
 
 static const JimiDooBootstrapGlyphMetric jimidou_bootstrap_font_glyphs[JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT] = {
     { 0x20, 0, 0, 12, 0, 12, 0, 18 },
@@ -118,13 +123,20 @@ static const JimiDooBootstrapGlyphMetric jimidou_bootstrap_font_glyphs[JIMIDOO_B
     { 0x5165, 0, 87, 24, 24, 24, 0, 0 },
     { 0x524D, 25, 87, 24, 24, 24, 0, 0 },
     { 0x53E3, 50, 87, 24, 20, 24, 0, 2 },
-    { 0x5DF7, 75, 87, 24, 24, 24, 0, 0 },
-    { 0x5F53, 100, 87, 24, 24, 24, 0, 0 },
-    { 0x5F80, 125, 87, 24, 24, 24, 0, 0 },
-    { 0x76EE, 150, 87, 24, 22, 24, 0, 2 },
-    { 0x8F7D, 175, 87, 24, 24, 24, 0, 0 },
-    { 0x9879, 200, 87, 24, 22, 24, 0, 2 },
-    { 0xFFFD, 225, 87, 12, 14, 12, 0, 4 },
+    { 0x591A, 75, 87, 24, 24, 24, 0, 0 },
+    { 0x5931, 100, 87, 24, 24, 24, 0, 0 },
+    { 0x5B57, 125, 87, 24, 24, 24, 0, 0 },
+    { 0x5DF7, 150, 87, 24, 24, 24, 0, 0 },
+    { 0x5F53, 175, 87, 24, 24, 24, 0, 0 },
+    { 0x5F62, 200, 87, 24, 24, 24, 0, 0 },
+    { 0x5F80, 225, 87, 24, 24, 24, 0, 0 },
+    { 0x6587, 0, 112, 24, 24, 24, 0, 0 },
+    { 0x76EE, 25, 112, 24, 22, 24, 0, 2 },
+    { 0x8D25, 50, 112, 24, 24, 24, 0, 0 },
+    { 0x8F7D, 75, 112, 24, 24, 24, 0, 0 },
+    { 0x8FC7, 100, 112, 24, 24, 24, 0, 0 },
+    { 0x9879, 125, 112, 24, 22, 24, 0, 2 },
+    { 0xFFFD, 150, 112, 12, 14, 12, 0, 4 },
 };
 
 #endif

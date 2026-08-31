@@ -1,5 +1,6 @@
 #include "font_cache.h"
 
+#include <limits.h>
 #include <string.h>
 
 #include "font_layout.h"
@@ -8,11 +9,29 @@
 
 static const uint32_t mandatory_codepoints[FONT_PRELOAD_MANDATORY_COUNT] = {
     UINT32_C(0x20),
+    UINT32_C(0x25A1),
+    UINT32_C(0x2B),
+    UINT32_C(0x2D),
+    UINT32_C(0x25),
+    UINT32_C(0x2E),
+    UINT32_C(0x2F),
+    UINT32_C(0x3A),
+    UINT32_C(0x30),
+    UINT32_C(0x31),
+    UINT32_C(0x32),
+    UINT32_C(0x33),
+    UINT32_C(0x34),
+    UINT32_C(0x35),
+    UINT32_C(0x36),
+    UINT32_C(0x37),
+    UINT32_C(0x38),
+    UINT32_C(0x39),
     UINT32_C(0xFFFD)
 };
 
 static FontCache staging_cache;
 static const FontCache *active_cache;
+static unsigned int active_cache_miss_count;
 
 static bool isUnicodeScalar(uint32_t codepoint)
 {
@@ -263,6 +282,7 @@ const FontCachedGlyph *fontCacheResolve(const FontCache *cache,
 void fontCacheSetActive(const FontCache *cache)
 {
     active_cache = cache;
+    active_cache_miss_count = 0U;
 }
 
 bool fontCacheHasActive(void)
@@ -272,7 +292,19 @@ bool fontCacheHasActive(void)
 
 const JimiDooGlyphMetric *fontCacheActiveResolve(uint32_t codepoint)
 {
-    const FontCachedGlyph *glyph = fontCacheResolve(active_cache, codepoint);
+    const FontCachedGlyph *glyph = fontCacheFind(active_cache, codepoint);
+
+    if (glyph == NULL && active_cache != NULL) {
+        if (active_cache_miss_count != UINT_MAX) {
+            ++active_cache_miss_count;
+        }
+        glyph = fontCacheFind(active_cache, UINT32_C(0xFFFD));
+    }
 
     return glyph == NULL ? NULL : &glyph->metric;
+}
+
+unsigned int fontCacheMissCount(void)
+{
+    return active_cache_miss_count;
 }

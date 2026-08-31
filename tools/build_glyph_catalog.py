@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import struct
 import unicodedata
+import zlib
 
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFont
@@ -26,21 +27,31 @@ DEFAULT_FORMAT_HEADER = ROOT / "include" / "generated" / "jimidou_glyph_format.h
 DEFAULT_BOOTSTRAP_IMAGE = ROOT / "nitrofs" / "fonts" / "jimidou_bootstrap_font.a5i3.bin"
 DEFAULT_BOOTSTRAP_HEADER = ROOT / "include" / "generated" / "jimidou_bootstrap_font.h"
 
-JIMIDOO_GLYPH_MAGIC = b"JGC1"
-JIMIDOO_GLYPH_VERSION = 1
+JIMIDOO_GLYPH_MAGIC = b"JGI2"
+JIMIDOO_GLYPH_DATA_MAGIC = b"JGD2"
+JIMIDOO_GLYPH_VERSION = 2
 JIMIDOO_GLYPH_RECORD_FORMAT = "<IIHHBBbbbB"
 JIMIDOO_GLYPH_RECORD_SIZE = struct.calcsize(JIMIDOO_GLYPH_RECORD_FORMAT)
-INDEX_HEADER_FORMAT = "<4sHHHHII"
+INDEX_HEADER_FORMAT = "<4sHHHHIIIII"
 INDEX_HEADER = struct.Struct(INDEX_HEADER_FORMAT)
+DATA_HEADER_FORMAT = "<4sHHIHHII"
+DATA_HEADER = struct.Struct(DATA_HEADER_FORMAT)
 RECORD = struct.Struct(JIMIDOO_GLYPH_RECORD_FORMAT)
 BUCKET_COUNT = 0x1100
 FLAG_EMPTY = 0x01
+DATA_BITS_PER_PIXEL = 4
 BOOTSTRAP_WIDTH = 256
 BOOTSTRAP_HEIGHT = 256
 BOOTSTRAP_PADDING = 1
+JIMIDOO_BOOTSTRAP_MAGIC = b"JBF1"
+JIMIDOO_BOOTSTRAP_VERSION = 1
+BOOTSTRAP_PALETTE_INDEX = 7
+BOOTSTRAP_HEADER_FORMAT = "<4sHHIHHHHII"
+BOOTSTRAP_HEADER = struct.Struct(BOOTSTRAP_HEADER_FORMAT)
 BOOTSTRAP_LOADING_TEXT = (
     "前往巷口...当前载入项目Entering the alley...Current item"
     "TitlePre-battleRewardsCat selectorCrisis selectorBattleDebug"
+    "文字过多字形载入失败Too much textGlyph loading failed"
 )
 BOOTSTRAP_CODEPOINTS = tuple(
     sorted(set(range(0x20, 0x7F)) |
@@ -49,7 +60,9 @@ BOOTSTRAP_CODEPOINTS = tuple(
 )
 
 assert RECORD.size == 18, "catalog record layout must be exactly 18 bytes"
-assert INDEX_HEADER.size == 20, "catalog index header layout must be fixed"
+assert INDEX_HEADER.size == 32, "catalog index header layout must be fixed"
+assert DATA_HEADER.size == 24, "catalog data header layout must be fixed"
+assert BOOTSTRAP_HEADER.size == 28, "bootstrap header layout must be fixed"
 
 
 _NON_DISPLAYABLE_CATEGORIES = frozenset(("Cc", "Cf", "Cs", "Zl", "Zp"))
@@ -141,6 +154,17 @@ def build_catalog(font_path: Path, index_path: Path, data_path: Path, pixel_size
 
     index_path.parent.mkdir(parents=True, exist_ok=True)
     data_path.parent.mkdir(parents=True, exist_ok=True)
+    payload_crc32 = zlib.crc32(payload)
+    data_file = DATA_HEADER.pack(
+        JIMIDOO_GLYPH_DATA_MAGIC,
+        JIMIDOO_GLYPH_VERSION,
+        DATA_HEADER.size,
+        len(payload),
+        pixel_size,
+        DATA_BITS_PER_PIXEL,
+        len(records),
+        payload_crc32,
+    ) + payload
     index = bytearray(
         INDEX_HEADER.pack(
             JIMIDOO_GLYPH_MAGIC,
@@ -150,18 +174,21 @@ def build_catalog(font_path: Path, index_path: Path, data_path: Path, pixel_size
             RECORD.size,
             len(records),
             BUCKET_COUNT,
+            len(data_file),
+            len(payload),
+            payload_crc32,
         )
     )
     index.extend(struct.pack(f"<{len(bucket_ends)}I", *bucket_ends))
     index.extend(b"".join(records))
     index_path.write_bytes(index)
-    data_path.write_bytes(payload)
+    data_path.write_bytes(data_file)
 
 
 def _a5i3(alpha: int) -> int:
     if alpha == 0:
         return 0
-    return (max(1, (alpha * 31 + 127) // 255) << 3) | 1
+    return (max(1, (alpha * 31 + 127) // 255) << 3) | BOOTSTRAP_PALETTE_INDEX
 
 
 def build_bootstrap(font_path: Path, image_path: Path, header_path: Path, pixel_size: int = 24) -> None:
@@ -198,7 +225,21 @@ def build_bootstrap(font_path: Path, image_path: Path, header_path: Path, pixel_
             shelf_height = max(shelf_height, height + BOOTSTRAP_PADDING)
     image_path.parent.mkdir(parents=True, exist_ok=True)
     header_path.parent.mkdir(parents=True, exist_ok=True)
-    image_path.write_bytes(bytes(_a5i3(alpha) for alpha in atlas.tobytes()))
+    payload = bytes(_a5i3(alpha) for alpha in atlas.tobytes())
+    image_path.write_bytes(
+        BOOTSTRAP_HEADER.pack(
+            JIMIDOO_BOOTSTRAP_MAGIC,
+            JIMIDOO_BOOTSTRAP_VERSION,
+            BOOTSTRAP_HEADER.size,
+            len(payload),
+            BOOTSTRAP_WIDTH,
+            BOOTSTRAP_HEIGHT,
+            pixel_size,
+            BOOTSTRAP_PALETTE_INDEX,
+            len(metrics),
+            zlib.crc32(payload),
+        ) + payload
+    )
     lines = [
         "#ifndef JIMIDOU_BOOTSTRAP_FONT_H",
         "#define JIMIDOU_BOOTSTRAP_FONT_H",
@@ -220,6 +261,11 @@ def build_bootstrap(font_path: Path, image_path: Path, header_path: Path, pixel_
         f"#define JIMIDOO_BOOTSTRAP_FONT_HEIGHT {BOOTSTRAP_HEIGHT}",
         f"#define JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT {len(metrics)}",
         "#define JIMIDOO_BOOTSTRAP_FONT_PALETTE_COLOR UINT16_C(0x7FFF)",
+        "#define JIMIDOO_BOOTSTRAP_MAGIC UINT32_C(0x3146424A)",
+        f"#define JIMIDOO_BOOTSTRAP_VERSION {JIMIDOO_BOOTSTRAP_VERSION}",
+        f"#define JIMIDOO_BOOTSTRAP_HEADER_SIZE {BOOTSTRAP_HEADER.size}",
+        f"#define JIMIDOO_BOOTSTRAP_PALETTE_INDEX {BOOTSTRAP_PALETTE_INDEX}",
+        f"#define JIMIDOO_BOOTSTRAP_PIXEL_SIZE {pixel_size}",
         "",
         "static const JimiDooBootstrapGlyphMetric jimidou_bootstrap_font_glyphs[JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT] = {",
     ]
@@ -243,8 +289,12 @@ def write_format_header(header_path: Path) -> None:
                 "#include <stdint.h>",
                 "",
                 "/* Little-endian packed record format: <IIHHBBbbbB (18 bytes). */",
-                "#define JIMIDOO_GLYPH_MAGIC UINT32_C(0x3143474A)",
+                "#define JIMIDOO_GLYPH_MAGIC UINT32_C(0x3249474A)",
+                "#define JIMIDOO_GLYPH_DATA_MAGIC UINT32_C(0x3244474A)",
                 f"#define JIMIDOO_GLYPH_VERSION {JIMIDOO_GLYPH_VERSION}",
+                f"#define JIMIDOO_GLYPH_INDEX_HEADER_SIZE {INDEX_HEADER.size}",
+                f"#define JIMIDOO_GLYPH_DATA_HEADER_SIZE {DATA_HEADER.size}",
+                f"#define JIMIDOO_GLYPH_DATA_BITS_PER_PIXEL {DATA_BITS_PER_PIXEL}",
                 f"#define JIMIDOO_GLYPH_RECORD_SIZE {JIMIDOO_GLYPH_RECORD_SIZE}",
                 f"#define JIMIDOO_GLYPH_BUCKET_COUNT {BUCKET_COUNT}",
                 "",

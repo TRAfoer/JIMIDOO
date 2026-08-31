@@ -5,11 +5,17 @@
 
 typedef void (*LoadingSceneVBlankWaiter)(void *context);
 
+typedef enum LoadingSceneFailure {
+    LOADING_SCENE_FAILURE_TEXT_CAPACITY,
+    LOADING_SCENE_FAILURE_GLYPH_LOAD
+} LoadingSceneFailure;
+
 void loadingSceneBegin(Language language, const char *item,
                        LoadingSceneVBlankWaiter wait_for_vblank,
                        void *wait_context);
 void loadingSceneReport(unsigned int loaded, unsigned int total,
                         void *context);
+void loadingSceneFail(LoadingSceneFailure failure);
 void loadingSceneFinish(void);
 
 #endif

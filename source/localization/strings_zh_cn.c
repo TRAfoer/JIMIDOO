@@ -9,6 +9,8 @@ const char *const text_table_zh_cn[TEXT_COUNT] = {
     [TEXT_LOADING_CURRENT_ITEM] =
         "\xE5\xBD\x93\xE5\x89\x8D\xE8\xBD\xBD\xE5\x85\xA5"
         "\xE9\xA1\xB9\xE7\x9B\xAE",
+    [TEXT_LOADING_ERROR_TOO_MUCH_TEXT] = "文字过多",
+    [TEXT_LOADING_ERROR_GLYPH_LOAD] = "字形载入失败",
     [TEXT_DEBUG_TITLE] = "战斗调试",
     [TEXT_DEBUG_ACTION_CAP] = "行动概率上限",
     [TEXT_DEBUG_CONTROLS] = "方向键调整  A开始  B返回",

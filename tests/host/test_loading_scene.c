@@ -14,9 +14,11 @@ static unsigned int sub_clears;
 static unsigned int current_sub_rects;
 static unsigned int previous_sub_rects;
 static unsigned int maximum_sub_rects;
+static unsigned int current_progress_segments;
 static unsigned int vblank_calls;
 static bool saw_heading;
 static bool saw_item_label;
+static bool saw_failure;
 
 int fontTextWidth(const char *text, unsigned int scale)
 {
@@ -54,6 +56,7 @@ void graphicsSubClear(uint16_t color)
         }
     }
     current_sub_rects = 0u;
+    current_progress_segments = 0u;
     ++sub_clears;
 }
 void graphicsSubFillRect(int x, int y, int width, int height, uint16_t color)
@@ -62,6 +65,9 @@ void graphicsSubFillRect(int x, int y, int width, int height, uint16_t color)
     assert(x >= 0 && y >= 0 && width > 0 && height > 0);
     assert(x + width <= 256 && y + height <= 192);
     ++current_sub_rects;
+    if (y == 142 && width == 14 && height == 14) {
+        ++current_progress_segments;
+    }
 }
 void graphicsTextDrawTop(int x, int y, unsigned int scale, uint16_t color,
                          const char *text)
@@ -96,6 +102,10 @@ void graphicsBootstrapTextDrawSub(int x, int y, unsigned int scale,
     if (strstr(text, textGet(TEXT_LOADING_CURRENT_ITEM)) != NULL) {
         saw_item_label = true;
     }
+    if (strcmp(text, textGet(TEXT_LOADING_ERROR_TOO_MUCH_TEXT)) == 0 ||
+        strcmp(text, textGet(TEXT_LOADING_ERROR_GLYPH_LOAD)) == 0) {
+        saw_failure = true;
+    }
 }
 
 static void waitForVBlank(void *context)
@@ -113,9 +123,30 @@ static void resetObservations(void)
     current_sub_rects = 0u;
     previous_sub_rects = 0u;
     maximum_sub_rects = 0u;
+    current_progress_segments = 0u;
     vblank_calls = 0u;
     saw_heading = false;
     saw_item_label = false;
+    saw_failure = false;
+}
+
+static void assertLoadingFailureRemainsVisible(Language language,
+                                               LoadingSceneFailure failure)
+{
+    unsigned int clears_after_failure;
+
+    resetObservations();
+    loadingSceneBegin(language, "Glyph cache", waitForVBlank, NULL);
+    loadingSceneReport(1u, 10u, NULL);
+    loadingSceneFail(failure);
+    clears_after_failure = sub_clears;
+    assert(saw_failure);
+    assert(current_progress_segments < 12u);
+
+    loadingSceneReport(10u, 10u, NULL);
+    loadingSceneFinish();
+    assert(sub_clears == clears_after_failure);
+    assert(current_progress_segments < 12u);
 }
 
 static void assertLoadingPresentation(Language language)
@@ -150,5 +181,9 @@ int main(void)
 {
     assertLoadingPresentation(LANG_ZH_CN);
     assertLoadingPresentation(LANG_EN);
+    assertLoadingFailureRemainsVisible(
+        LANG_ZH_CN, LOADING_SCENE_FAILURE_TEXT_CAPACITY);
+    assertLoadingFailureRemainsVisible(
+        LANG_EN, LOADING_SCENE_FAILURE_GLYPH_LOAD);
     return 0;
 }

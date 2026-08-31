@@ -55,16 +55,24 @@ static bool transitionToScene(SceneId scene, const char *item,
                               const SceneFontContext *context)
 {
     FontPreloadRequest request;
-    bool loaded;
+    GraphicsFontPreloadStatus status;
     Language language = titleSceneLanguage();
 
-    if (!sceneFontManifestBuild(scene, language, context, &request)) {
-        return false;
-    }
     loadingSceneBegin(language, item, waitForLoadingVBlank, NULL);
-    loaded = graphicsFontPreload(&request, loadingSceneReport, NULL);
+    if (!sceneFontManifestBuild(scene, language, context, &request)) {
+        loadingSceneFail(LOADING_SCENE_FAILURE_TEXT_CAPACITY);
+        runSafeLoop(transition_audio_available);
+    }
+    status = graphicsFontPreload(&request, loadingSceneReport, NULL);
+    if (status != GRAPHICS_FONT_PRELOAD_OK) {
+        loadingSceneFail(
+            status == GRAPHICS_FONT_PRELOAD_WORKING_SET_TOO_LARGE ?
+                LOADING_SCENE_FAILURE_TEXT_CAPACITY :
+                LOADING_SCENE_FAILURE_GLYPH_LOAD);
+        runSafeLoop(transition_audio_available);
+    }
     loadingSceneFinish();
-    return loaded;
+    return true;
 }
 
 static bool preloadPrebattlePage(const PrebattleContext *context,

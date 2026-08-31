@@ -19,14 +19,25 @@ static JimiDooGlyphRecord record(uint32_t codepoint, uint8_t width,
 static void assertRequestDeduplicatesUtf8AndIncludesMandatoryGlyphs(void)
 {
     FontPreloadRequest request;
+    static const uint32_t required[] = {
+        UINT32_C(0x20), UINT32_C(0x25A1),
+        '+', '-', '%', '.', '/', ':',
+        '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+        UINT32_C(0xFFFD)
+    };
+    unsigned int index;
+
     fontPreloadRequestInit(&request);
 
     assert(fontPreloadRequestAddText(&request, "猫A猫"));
     assert(fontPreloadRequestCount(&request) == 2u + FONT_PRELOAD_MANDATORY_COUNT);
     assert(fontPreloadRequestContains(&request, UINT32_C(0x732B)));
     assert(fontPreloadRequestContains(&request, 'A'));
-    assert(fontPreloadRequestContains(&request, UINT32_C(0x20)));
-    assert(fontPreloadRequestContains(&request, UINT32_C(0xFFFD)));
+    assert(FONT_PRELOAD_MANDATORY_COUNT ==
+           sizeof(required) / sizeof(required[0]));
+    for (index = 0u; index < sizeof(required) / sizeof(required[0]); ++index) {
+        assert(fontPreloadRequestContains(&request, required[index]));
+    }
 }
 
 static void assertLayoutSortsAndPacksWithOnePixelShelves(void)
@@ -57,10 +68,15 @@ static void assertResolveFallsBackAndTextWidthUsesTheActiveCache(void)
 
     assert(fontCacheLayout(&cache, fixtures, 2u, 32u, 16u));
     fontCacheSetActive(&cache);
+    assert(fontCacheMissCount() == 0u);
     assert(fontCacheFind(&cache, UINT32_C(0x732B)) == NULL);
     assert(fontCacheResolve(&cache, UINT32_C(0x732B))->metric.codepoint == UINT32_C(0xFFFD));
     assert(fontGlyphFind(UINT32_C(0x732B))->codepoint == UINT32_C(0xFFFD));
+    assert(fontCacheMissCount() == 1u);
+    assert(fontGlyphFind('A')->codepoint == 'A');
+    assert(fontCacheMissCount() == 1u);
     assert(fontTextWidth("\xFF" "A", FONT_SCALE_ONE) == 15);
+    assert(fontCacheMissCount() == 1u);
 }
 
 static void assertActiveCacheMissDoesNotUseLegacyMetrics(void)

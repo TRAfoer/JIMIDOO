@@ -12,6 +12,14 @@ typedef void (*FontLoadProgressCallback)(unsigned int loaded,
                                          unsigned int total,
                                          void *context);
 
+typedef enum GraphicsFontPreloadStatus {
+    GRAPHICS_FONT_PRELOAD_OK,
+    GRAPHICS_FONT_PRELOAD_WORKING_SET_TOO_LARGE,
+    GRAPHICS_FONT_PRELOAD_CATALOG_ERROR,
+    GRAPHICS_FONT_PRELOAD_UPLOAD_ERROR,
+    GRAPHICS_FONT_PRELOAD_INVALID_REQUEST
+} GraphicsFontPreloadStatus;
+
 typedef enum CatAction {
     CAT_ACTION_YOWL,
     CAT_ACTION_HISS,
@@ -52,8 +60,9 @@ static inline int catTextureIndex(CatId cat, CatAction action)
 }
 
 bool graphicsInit(void);
-bool graphicsFontPreload(const FontPreloadRequest *request,
-                         FontLoadProgressCallback callback, void *context);
+GraphicsFontPreloadStatus graphicsFontPreload(
+    const FontPreloadRequest *request, FontLoadProgressCallback callback,
+    void *context);
 bool graphicsFontContains(uint32_t codepoint);
 void graphicsFrameBegin(void);
 void graphicsFrameEnd(void);

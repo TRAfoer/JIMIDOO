@@ -11,6 +11,39 @@ static const FighterSpec enemy = {
     65, 16, 5, 12, 100, 120, 0, 0, 0
 };
 
+static unsigned int resident_font_bytes;
+static unsigned int resident_cat_bytes;
+static unsigned int resident_background_bytes;
+
+void catTexturesReset(void)
+{
+    resident_cat_bytes = 0u;
+}
+
+void battleBackgroundReset(void)
+{
+    resident_background_bytes = 0u;
+}
+
+static bool fontSwapFitsInTextureVram(void)
+{
+    return resident_font_bytes + resident_cat_bytes +
+           resident_background_bytes + GRAPHICS_FONT_TEXTURE_MAX_BYTES <=
+           GRAPHICS_TEXTURE_VRAM_BYTES;
+}
+
+static void test_battle_graphics_release_makes_next_font_swap_fit(void)
+{
+    resident_font_bytes = GRAPHICS_FONT_TEXTURE_MAX_BYTES;
+    resident_cat_bytes = CAT_TEXTURE_CACHE_CAT_LIMIT * CAT_ACTION_COUNT *
+                         CAT_TEXTURE_IMAGE_BYTES;
+    resident_background_bytes = BATTLE_BACKGROUND_TEXTURE_BYTES;
+
+    assert(!fontSwapFitsInTextureVram());
+    battleSceneReleaseGraphics();
+    assert(fontSwapFitsInTextureVram());
+}
+
 static void init_submission_fixture(BattleState *battle,
                                     BattleSceneRouteState *route,
                                     AiBrain *brain)
@@ -252,6 +285,7 @@ static void test_post_tick_presentation_compensates_the_animation_tick(void)
 
 int main(void)
 {
+    test_battle_graphics_release_makes_next_font_swap_fit();
     test_rejected_submission_does_not_enter_ai_history();
     test_accepted_player_submission_records_newest_and_ends_waiting();
     test_first_frame_player_submission_ends_opening_before_ai_tick();

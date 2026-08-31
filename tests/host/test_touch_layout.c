@@ -4,6 +4,14 @@
 #include "battle_scene.h"
 #include "battle_scene_internal.h"
 
+void catTexturesReset(void)
+{
+}
+
+void battleBackgroundReset(void)
+{
+}
+
 static void test_status_and_out_of_bounds_are_not_commands(void)
 {
     assert(touchCommandAt(0, 0) == CMD_NONE);

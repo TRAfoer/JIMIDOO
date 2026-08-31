@@ -63,6 +63,7 @@ bool graphicsInit(void);
 GraphicsFontPreloadStatus graphicsFontPreload(
     const FontPreloadRequest *request, FontLoadProgressCallback callback,
     void *context);
+void graphicsFontCatalogReset(void);
 bool graphicsFontContains(uint32_t codepoint);
 void graphicsFrameBegin(void);
 void graphicsFrameEnd(void);

@@ -224,7 +224,7 @@ static bool stageFontPixels(const FontPreloadRequest *request,
                    &glyph_scratch[source], record.width);
         }
         if (callback != NULL) {
-            callback(index + 1U, request->count, context);
+            callback(index + 1U, request->count + 1U, context);
         }
     }
     return true;
@@ -267,7 +267,6 @@ GraphicsFontPreloadStatus graphicsFontPreload(
     void *context)
 {
     unsigned int index;
-    GraphicsFontPreloadStatus status;
 
     if (request == NULL) {
         return GRAPHICS_FONT_PRELOAD_INVALID_REQUEST;
@@ -276,31 +275,37 @@ GraphicsFontPreloadStatus graphicsFontPreload(
         return GRAPHICS_FONT_PRELOAD_WORKING_SET_TOO_LARGE;
     }
     if (!openFontCatalog()) {
+        fontCatalogClose(&font_catalog);
         return GRAPHICS_FONT_PRELOAD_CATALOG_ERROR;
     }
     for (index = 0U; index < request->count; ++index) {
         if (!resolveCatalogRecord(request->codepoints[index],
                                   &staged_font_records[index])) {
-            status = GRAPHICS_FONT_PRELOAD_CATALOG_ERROR;
-            goto close_catalog;
+            graphicsFontCatalogReset();
+            return GRAPHICS_FONT_PRELOAD_CATALOG_ERROR;
         }
     }
     if (!fontCacheLayout(&staged_font_cache, staged_font_records,
                          request->count, FONT_RUNTIME_TEXTURE_WIDTH,
                          FONT_RUNTIME_TEXTURE_HEIGHT)) {
-        status = GRAPHICS_FONT_PRELOAD_WORKING_SET_TOO_LARGE;
-        goto close_catalog;
+        return GRAPHICS_FONT_PRELOAD_WORKING_SET_TOO_LARGE;
     }
     if (!stageFontPixels(request, callback, context)) {
-        status = GRAPHICS_FONT_PRELOAD_CATALOG_ERROR;
-        goto close_catalog;
+        graphicsFontCatalogReset();
+        return GRAPHICS_FONT_PRELOAD_CATALOG_ERROR;
     }
-    status = uploadStagedFont() ? GRAPHICS_FONT_PRELOAD_OK :
-                                  GRAPHICS_FONT_PRELOAD_UPLOAD_ERROR;
+    if (!uploadStagedFont()) {
+        return GRAPHICS_FONT_PRELOAD_UPLOAD_ERROR;
+    }
+    if (callback != NULL) {
+        callback(request->count + 1U, request->count + 1U, context);
+    }
+    return GRAPHICS_FONT_PRELOAD_OK;
+}
 
-close_catalog:
+void graphicsFontCatalogReset(void)
+{
     fontCatalogClose(&font_catalog);
-    return status;
 }
 
 bool graphicsFontContains(uint32_t codepoint)

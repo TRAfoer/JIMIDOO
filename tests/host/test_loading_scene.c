@@ -15,6 +15,7 @@ static unsigned int current_sub_rects;
 static unsigned int previous_sub_rects;
 static unsigned int maximum_sub_rects;
 static unsigned int current_progress_segments;
+static unsigned int maximum_progress_segments;
 static unsigned int vblank_calls;
 static bool saw_heading;
 static bool saw_item_label;
@@ -53,6 +54,9 @@ void graphicsSubClear(uint16_t color)
         previous_sub_rects = current_sub_rects;
         if (current_sub_rects > maximum_sub_rects) {
             maximum_sub_rects = current_sub_rects;
+        }
+        if (current_progress_segments > maximum_progress_segments) {
+            maximum_progress_segments = current_progress_segments;
         }
     }
     current_sub_rects = 0u;
@@ -124,6 +128,7 @@ static void resetObservations(void)
     previous_sub_rects = 0u;
     maximum_sub_rects = 0u;
     current_progress_segments = 0u;
+    maximum_progress_segments = 0u;
     vblank_calls = 0u;
     saw_heading = false;
     saw_item_label = false;
@@ -134,19 +139,28 @@ static void assertLoadingFailureRemainsVisible(Language language,
                                                LoadingSceneFailure failure)
 {
     unsigned int clears_after_failure;
+    unsigned int loaded;
+    GraphicsFontPreloadStatus preload_status =
+        GRAPHICS_FONT_PRELOAD_UPLOAD_ERROR;
 
     resetObservations();
     loadingSceneBegin(language, "Glyph cache", waitForVBlank, NULL);
-    loadingSceneReport(1u, 10u, NULL);
-    loadingSceneFail(failure);
+    for (loaded = 1u; loaded <= 10u; ++loaded) {
+        loadingSceneReport(loaded, 11u, NULL);
+    }
+    if (preload_status == GRAPHICS_FONT_PRELOAD_UPLOAD_ERROR) {
+        loadingSceneFail(failure);
+    }
     clears_after_failure = sub_clears;
     assert(saw_failure);
     assert(current_progress_segments < 12u);
+    assert(maximum_progress_segments < 12u);
 
     loadingSceneReport(10u, 10u, NULL);
     loadingSceneFinish();
     assert(sub_clears == clears_after_failure);
     assert(current_progress_segments < 12u);
+    assert(maximum_progress_segments < 12u);
 }
 
 static void assertLoadingPresentation(Language language)

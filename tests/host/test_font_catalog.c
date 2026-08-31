@@ -54,6 +54,13 @@ static uint32_t absent_during_upload;
 static int next_texture_id = 10;
 static uint16_t sub_test_pixels[256 * 256];
 
+typedef struct ProgressTrace {
+    unsigned int last_loaded;
+    unsigned int maximum_loaded;
+    unsigned int total;
+    bool saw_complete;
+} ProgressTrace;
+
 static uint32_t crc32(const uint8_t *bytes, size_t size)
 {
     uint32_t crc = UINT32_C(0xFFFFFFFF);
@@ -366,20 +373,32 @@ static void assertOutOfRangeOffsetsAndMissingCodepointsAreDistinct(void)
 
 static void progress(unsigned int loaded, unsigned int total, void *context)
 {
-    unsigned int *last_loaded = context;
+    ProgressTrace *trace = context;
+
+    if (trace == NULL) {
+        return;
+    }
     assert(loaded <= total);
-    assert(loaded >= *last_loaded);
+    assert(loaded >= trace->last_loaded);
     if (progress_call_count == 0U) {
         first_progress_read_count = catalog_read_count;
     }
     ++progress_call_count;
-    *last_loaded = loaded;
+    trace->last_loaded = loaded;
+    if (loaded > trace->maximum_loaded) {
+        trace->maximum_loaded = loaded;
+    }
+    trace->total = total;
+    if (loaded == total) {
+        trace->saw_complete = true;
+    }
 }
 
 static void assertPreloadFailureStatusesAreDistinct(void)
 {
     FontPreloadRequest request;
 
+    graphicsFontCatalogReset();
     fontPreloadRequestInit(&request);
     assert(fontPreloadRequestAddCodepoint(&request, UINT32_C(0x41)));
     writeFixture(TEST_INDEX_PATH, TEST_DATA_PATH, UINT32_C(0xDEADBEEF),
@@ -405,9 +424,10 @@ static void assertPreloadFailureStatusesAreDistinct(void)
 static void assertPreloadReadsBeforeActivationAndContainsDoesNoIo(void)
 {
     FontPreloadRequest request;
-    unsigned int last_loaded = 0U;
+    ProgressTrace trace = {0};
     unsigned int reads_after_preload;
 
+    graphicsFontCatalogReset();
     writeFixture(TEST_INDEX_PATH, TEST_DATA_PATH, JIMIDOO_GLYPH_MAGIC,
                  JIMIDOO_GLYPH_VERSION, false);
     catalog_read_count = 0U;
@@ -417,10 +437,10 @@ static void assertPreloadReadsBeforeActivationAndContainsDoesNoIo(void)
     first_progress_read_count = 0U;
     fontPreloadRequestInit(&request);
     assert(fontPreloadRequestAddCodepoint(&request, UINT32_C(0x41)));
-    assert(graphicsFontPreload(&request, progress, &last_loaded) ==
+    assert(graphicsFontPreload(&request, progress, &trace) ==
            GRAPHICS_FONT_PRELOAD_OK);
-    assert(last_loaded == fontPreloadRequestCount(&request));
-    assert(progress_call_count == fontPreloadRequestCount(&request));
+    assert(trace.last_loaded == fontPreloadRequestCount(&request) + 1U);
+    assert(progress_call_count == fontPreloadRequestCount(&request) + 1U);
     assert(first_progress_read_count < upload_read_count);
     assert(upload_read_count == catalog_read_count);
     assert(graphicsFontContains(UINT32_C(0x41)));
@@ -441,6 +461,57 @@ static void assertPreloadReadsBeforeActivationAndContainsDoesNoIo(void)
     assert(upload_read_count == catalog_read_count);
     assert(graphicsFontContains(UINT32_C(0x41)));
     assert(!graphicsFontContains(UINT32_C(0x42)));
+}
+
+static void assertUploadFailureDoesNotReportCompleteProgress(void)
+{
+    FontPreloadRequest request;
+    ProgressTrace trace = {0};
+
+    graphicsFontCatalogReset();
+    writeFixture(TEST_INDEX_PATH, TEST_DATA_PATH, JIMIDOO_GLYPH_MAGIC,
+                 JIMIDOO_GLYPH_VERSION, false);
+    upload_succeeds = false;
+    fontPreloadRequestInit(&request);
+    assert(fontPreloadRequestAddCodepoint(&request, UINT32_C(0x41)));
+    assert(graphicsFontPreload(&request, progress, &trace) ==
+           GRAPHICS_FONT_PRELOAD_UPLOAD_ERROR);
+    assert(trace.maximum_loaded < trace.total);
+    assert(trace.saw_complete == false);
+    upload_succeeds = true;
+}
+
+static void assertCatalogStaysResidentUntilExplicitReset(void)
+{
+    FontPreloadRequest request = {{UINT32_C(0x41)}, 1U};
+    unsigned int first_reads;
+    unsigned int second_reads;
+    unsigned int miss_count;
+
+    graphicsFontCatalogReset();
+    writeFixture(TEST_INDEX_PATH, TEST_DATA_PATH, JIMIDOO_GLYPH_MAGIC,
+                 JIMIDOO_GLYPH_VERSION, false);
+    catalog_read_count = 0U;
+    upload_succeeds = true;
+    assert(graphicsFontPreload(&request, progress, NULL) ==
+           GRAPHICS_FONT_PRELOAD_OK);
+    first_reads = catalog_read_count;
+    assert(graphicsFontPreload(&request, progress, NULL) ==
+           GRAPHICS_FONT_PRELOAD_OK);
+    assert(catalog_read_count - first_reads < first_reads / 4U);
+    second_reads = catalog_read_count;
+
+    assert(graphicsFontContains(UINT32_C(0x41)));
+    (void)fontGlyphFind(UINT32_C(0x732C));
+    miss_count = fontCacheMissCount();
+    graphicsFontCatalogReset();
+    assert(graphicsFontContains(UINT32_C(0x41)));
+    assert(fontCacheMissCount() == miss_count);
+
+    assert(graphicsFontPreload(&request, progress, NULL) ==
+           GRAPHICS_FONT_PRELOAD_OK);
+    assert(catalog_read_count - second_reads >= first_reads);
+    graphicsFontCatalogReset();
 }
 
 static void assertGraphicsInitUsesBootstrapInsteadOfLegacyAtlas(void)
@@ -489,6 +560,7 @@ static void assertBootstrapSubDrawIgnoresTheActiveMainCache(void)
     unsigned int index;
     bool changed = false;
 
+    graphicsFontCatalogReset();
     writeFixture(TEST_INDEX_PATH, TEST_DATA_PATH, JIMIDOO_GLYPH_MAGIC,
                  JIMIDOO_GLYPH_VERSION, false);
     writeBootstrapFixture();
@@ -711,7 +783,9 @@ int main(void)
     assertValidLookupReadsOneBucketAndExpandsA5I3();
     assertOutOfRangeOffsetsAndMissingCodepointsAreDistinct();
     assertPreloadFailureStatusesAreDistinct();
+    assertUploadFailureDoesNotReportCompleteProgress();
     assertPreloadReadsBeforeActivationAndContainsDoesNoIo();
+    assertCatalogStaysResidentUntilExplicitReset();
     remove(TEST_INDEX_PATH);
     remove(TEST_DATA_PATH);
     remove(TEST_BAD_INDEX_PATH);

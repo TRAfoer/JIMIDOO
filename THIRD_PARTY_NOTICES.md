@@ -6,8 +6,9 @@ rights listed here.
 
 ## PoxiaoPixel Regular
 
-- Copyright 2008-2025 Kreative Software, 2021-2025 Lee Minseo, and 2023-2025
-  Astro_2539; Poxiao Labs is credited in the bundled font metadata.
+- Copyright (c) 2023-2025 Astro_2539, 2008-2025 Kreative Software, 2021-2025
+  Lee Minseo, and 2025 Poxiao Labs. Poxiao Labs is also credited in the bundled
+  font metadata.
 - Version: `1.0.0+zlabs-0.98+galmuri-2.403+fairfax-2025.06.21`
 - License: SIL Open Font License, Version 1.1
 - License text: `assets_src/fonts/OFL.txt`

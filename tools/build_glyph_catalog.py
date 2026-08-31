@@ -52,16 +52,22 @@ assert RECORD.size == 18, "catalog record layout must be exactly 18 bytes"
 assert INDEX_HEADER.size == 20, "catalog index header layout must be fixed"
 
 
+_NON_DISPLAYABLE_CATEGORIES = frozenset(("Cc", "Cf", "Cs", "Zl", "Zp"))
+
+
+def is_displayable_codepoint(codepoint: int) -> bool:
+    """Return whether a code point is eligible for the display catalog."""
+    return (
+        0 < codepoint <= 0x10FFFF
+        and not 0xD800 <= codepoint <= 0xDFFF
+        and unicodedata.category(chr(codepoint)) not in _NON_DISPLAYABLE_CATEGORIES
+    )
+
+
 def complete_codepoints(font_path: Path) -> list[int]:
     """Return every displayable Unicode scalar mapped by the source font."""
     cmap = TTFont(font_path, recalcTimestamp=False).getBestCmap() or {}
-    return sorted(
-        codepoint
-        for codepoint in cmap
-        if 0 < codepoint <= 0x10FFFF
-        and not 0xD800 <= codepoint <= 0xDFFF
-        and unicodedata.category(chr(codepoint)) not in {"Cc", "Cf"}
-    )
+    return sorted(codepoint for codepoint in cmap if is_displayable_codepoint(codepoint))
 
 
 def _glyph_raster(font: ImageFont.FreeTypeFont, codepoint: int) -> tuple[bytes, int, int, int, int, int, int]:

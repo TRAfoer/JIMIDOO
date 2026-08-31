@@ -24,6 +24,7 @@ from build_glyph_catalog import (  # noqa: E402 - imported after tools path setu
     build_bootstrap,
     build_catalog,
     complete_codepoints,
+    is_displayable_codepoint,
 )
 
 
@@ -116,6 +117,16 @@ def parse_catalog(index_path: Path, data_path: Path) -> Catalog:
 
 
 class GlyphCatalogTest(unittest.TestCase):
+    def test_displayable_codepoint_filter_keeps_text_and_drops_controls(self) -> None:
+        """Only the shared generator predicate defines catalog eligibility."""
+        font_cmap = TTFont(FONT, recalcTimestamp=False).getBestCmap() or {}
+        private_use = next(codepoint for codepoint in font_cmap
+                           if 0xE000 <= codepoint <= 0xF8FF)
+        self.assertTrue(all(is_displayable_codepoint(codepoint) for codepoint in
+                            (0x20, 0x4E2D, private_use)))
+        self.assertFalse(any(is_displayable_codepoint(codepoint) for codepoint in
+                             (0x0000, 0x0009, 0x200B, 0x2028, 0x2029)))
+
     def test_catalog_omits_non_displayable_control_codepoints(self) -> None:
         """C0/C1 and format controls must not consume catalog records."""
         with tempfile.TemporaryDirectory() as temporary:

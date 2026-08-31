@@ -45,17 +45,7 @@ class RomBuildContractTest(unittest.TestCase):
             "BUILDDIR": build_dir,
             "SOUNDBANKINFODIR": info_dir,
             "SOUNDBANKDIR": soundbank_dir,
-            "FONT_CATALOGS": [
-                temporary / "strings_zh_cn.c",
-                temporary / "strings_en.c",
-            ],
-            "FONT_GLYPHS": temporary / "required_glyphs.txt",
             "FONT_SOURCE": temporary / "SourceHanSansCN-Regular.otf",
-            "FONT_SUBSET": temporary / "jimidou_subset.ttf",
-            "FONT_ATLAS": temporary / "jimidou_font_atlas.png",
-            "FONT_METRICS": temporary / "jimidou_font_metrics.h",
-            "FONT_RUNTIME_IMAGE": temporary / "jimidou_font.a5i3.bin",
-            "FONT_RUNTIME_PALETTE": temporary / "jimidou_font.pal.bin",
             "FONT_GLYPH_CATALOG_INDEX": temporary / "jimidou_glyph_catalog.index.bin",
             "FONT_GLYPH_CATALOG_DATA": temporary / "jimidou_glyph_catalog.data.bin",
             "FONT_GLYPH_FORMAT_HEADER": temporary / "jimidou_glyph_format.h",
@@ -78,13 +68,8 @@ class RomBuildContractTest(unittest.TestCase):
 
         future = time.time() + 86400
         timestamp_groups = (
-            controlled["FONT_CATALOGS"],
-            [controlled["FONT_GLYPHS"]],
             [controlled["FONT_SOURCE"]],
             [
-                controlled["FONT_SUBSET"],
-                controlled["FONT_ATLAS"],
-                controlled["FONT_METRICS"],
                 controlled["FONT_GLYPH_CATALOG_INDEX"],
                 controlled["FONT_GLYPH_CATALOG_DATA"],
                 controlled["FONT_GLYPH_FORMAT_HEADER"],
@@ -92,8 +77,6 @@ class RomBuildContractTest(unittest.TestCase):
                 controlled["FONT_BOOTSTRAP_HEADER"],
             ],
             [
-                controlled["FONT_RUNTIME_IMAGE"],
-                controlled["FONT_RUNTIME_PALETTE"],
                 controlled["NITROFS_CAT_PAYLOADS"],
                 controlled["NITROFS_BACKGROUND_PAYLOADS"],
                 controlled["NITROFS_BGM_PAYLOADS"],
@@ -140,7 +123,7 @@ class RomBuildContractTest(unittest.TestCase):
                 (variables["NITROFS_CAT_PAYLOADS"], False),
                 (variables["NITROFS_BACKGROUND_PAYLOADS"], False),
                 (variables["NITROFS_BGM_PAYLOADS"], False),
-                (variables["FONT_RUNTIME_IMAGE"], False),
+                (variables["FONT_GLYPH_CATALOG_DATA"], False),
             )
             for changed, expects_soundbank in cases:
                 with self.subTest(changed=changed):
@@ -173,7 +156,7 @@ class RomBuildContractTest(unittest.TestCase):
                 variables["ROM"],
             )
 
-            self.assertIn("FONT    ", result.stdout)
+            self.assertIn("GLYPH.CATALOG", result.stdout)
 
     def test_font_source_path_with_spaces_is_a_single_prerequisite(self) -> None:
         """A normal Windows font path must not be split into make targets."""
@@ -192,7 +175,7 @@ class RomBuildContractTest(unittest.TestCase):
                 "--dry-run",
                 "--always-make",
                 *common,
-                variables["FONT_SUBSET"],
+                variables["FONT_GLYPH_CATALOG_DATA"],
                 check=False,
             )
 
@@ -218,7 +201,7 @@ class RomBuildContractTest(unittest.TestCase):
                 *leaked_common,
                 variables["ROM"],
             )
-            self.assertIn("GLYPHS", leaked_result.stdout)
+            self.assertNotIn("GLYPH.CATALOG", leaked_result.stdout)
 
             result = self.run_make(
                 "--dry-run",
@@ -305,22 +288,19 @@ class RomBuildContractTest(unittest.TestCase):
             self.assertNotIn("FONT    ", result.stdout)
             self.assertNotIn("FONT.NDS", result.stdout)
 
-    def test_catalog_change_regenerates_font_payload_and_rom(self) -> None:
-        """A catalog update must flow through glyph, font, and ROM generation."""
+    def test_font_source_change_regenerates_catalog_and_rom(self) -> None:
+        """A source-font update must rebuild the complete catalog before packaging."""
         (ROOT / "build").mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
             temporary = Path(directory)
             variables = self.make_sandbox(temporary)
             font_paths = {
-                "FONT_CATALOGS": [
-                    ROOT / path for path in variables["FONT_CATALOGS"].split()
-                ],
-                "FONT_GLYPHS": [ROOT / variables["FONT_GLYPHS"]],
-                "FONT_SUBSET": [ROOT / variables["FONT_SUBSET"]],
-                "FONT_ATLAS": [ROOT / variables["FONT_ATLAS"]],
-                "FONT_METRICS": [ROOT / variables["FONT_METRICS"]],
-                "FONT_RUNTIME_IMAGE": [ROOT / variables["FONT_RUNTIME_IMAGE"]],
-                "FONT_RUNTIME_PALETTE": [ROOT / variables["FONT_RUNTIME_PALETTE"]],
+                "FONT_SOURCE": [ROOT / variables["FONT_SOURCE"]],
+                "FONT_GLYPH_CATALOG_INDEX": [ROOT / variables["FONT_GLYPH_CATALOG_INDEX"]],
+                "FONT_GLYPH_CATALOG_DATA": [ROOT / variables["FONT_GLYPH_CATALOG_DATA"]],
+                "FONT_GLYPH_FORMAT_HEADER": [ROOT / variables["FONT_GLYPH_FORMAT_HEADER"]],
+                "FONT_BOOTSTRAP_IMAGE": [ROOT / variables["FONT_BOOTSTRAP_IMAGE"]],
+                "FONT_BOOTSTRAP_HEADER": [ROOT / variables["FONT_BOOTSTRAP_HEADER"]],
             }
 
             base_time = time.time() + 172800
@@ -328,13 +308,12 @@ class RomBuildContractTest(unittest.TestCase):
                 [Path(variables["ELF"]),
                  Path(variables["SOUNDBANKDIR"]) / "soundbank.bin"]
                 + [Path(variables["ROM"])]
-                + font_paths["FONT_RUNTIME_IMAGE"]
-                + font_paths["FONT_RUNTIME_PALETTE"]
-                + font_paths["FONT_SUBSET"]
-                + font_paths["FONT_ATLAS"]
-                + font_paths["FONT_METRICS"]
-                + font_paths["FONT_GLYPHS"]
-                + font_paths["FONT_CATALOGS"]
+                + font_paths["FONT_GLYPH_CATALOG_INDEX"]
+                + font_paths["FONT_GLYPH_CATALOG_DATA"]
+                + font_paths["FONT_GLYPH_FORMAT_HEADER"]
+                + font_paths["FONT_BOOTSTRAP_IMAGE"]
+                + font_paths["FONT_BOOTSTRAP_HEADER"]
+                + font_paths["FONT_SOURCE"]
             )
             for index, path in enumerate(ordered):
                 absolute = path if path.is_absolute() else ROOT / path
@@ -348,7 +327,7 @@ class RomBuildContractTest(unittest.TestCase):
                 *common,
                 variables["ROM"],
             )
-            for expected_step in ("GLYPHS", "FONT    ", "FONT.NDS", "NDSTOOL"):
+            for expected_step in ("GLYPH.CATALOG", "NDSTOOL"):
                 self.assertIn(expected_step, result.stdout)
 
     def test_missing_soundbank_binary_regenerates_the_grouped_outputs(self) -> None:
@@ -410,37 +389,6 @@ class RomBuildContractTest(unittest.TestCase):
             makefile,
         )
         self.assertIn("    GAME_FULL_TITLE :=\n", makefile)
-
-    def test_font_build_chain_starts_at_both_localization_catalogs(self) -> None:
-        makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
-        self.assertRegex(
-            makefile,
-            r"(?m)^FONT_CATALOGS\s*:=\s*"
-            r"source/localization/strings_zh_cn\.c\s*\\\s*"
-            r"source/localization/strings_en\.c$",
-        )
-        self.assertRegex(
-            makefile,
-            r"(?m)^\$\(FONT_GLYPHS\):\s+\$\(FONT_CATALOGS\) "
-            r"tools/extract_glyphs\.py$",
-        )
-        self.assertRegex(
-            makefile,
-            r"(?m)^\$\(FONT_GENERATED_ASSETS\) &: "
-            r"\$\(FONT_GLYPHS\) \$\(FONT_SOURCE_PREREQUISITE\) "
-            r"tools/build_font\.py$",
-        )
-        self.assertRegex(
-            makefile,
-            r"(?m)^\$\(FONT_RUNTIME_ASSETS\) &: "
-            r"\$\(FONT_ATLAS\) \$\(FONT_METRICS\) "
-            r"tools/convert_font_atlas\.py$",
-        )
-        self.assertRegex(
-            makefile,
-            r"(?m)^\$\(OBJS_SOURCES\):\s+\$\(FONT_METRICS\)$",
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

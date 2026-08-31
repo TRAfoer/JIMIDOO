@@ -41,7 +41,7 @@ class AssetDependencyTest(unittest.TestCase):
             self.assertEqual(pins[package], expected_version)
             self.assertEqual(metadata.version(package), expected_version)
 
-        for tool in ("tools/build_font.py", "tools/process_cats.py"):
+        for tool in ("tools/build_glyph_catalog.py", "tools/process_cats.py"):
             subprocess.run(
                 [sys.executable, tool, "--help"],
                 cwd=ROOT,

@@ -63,30 +63,7 @@ bool fontUtf8Next(const char **text, uint32_t *codepoint)
 
 const JimiDooGlyphMetric *fontGlyphFind(uint32_t codepoint)
 {
-    const JimiDooGlyphMetric *cached = fontCacheActiveResolve(codepoint);
-    unsigned int low = 0;
-    unsigned int high = JIMIDOO_FONT_GLYPH_COUNT;
-
-    if (cached != NULL || fontCacheHasActive()) {
-        return cached;
-    }
-
-    while (low < high) {
-        unsigned int middle = low + (high - low) / 2U;
-        uint32_t candidate = jimidou_font_glyphs[middle].codepoint;
-        if (candidate < codepoint) {
-            low = middle + 1U;
-        }
-        else {
-            high = middle;
-        }
-    }
-
-    if (low < JIMIDOO_FONT_GLYPH_COUNT &&
-        jimidou_font_glyphs[low].codepoint == codepoint) {
-        return &jimidou_font_glyphs[low];
-    }
-    return NULL;
+    return fontCacheActiveResolve(codepoint);
 }
 
 int fontScaleMetric(int value, unsigned int scale)

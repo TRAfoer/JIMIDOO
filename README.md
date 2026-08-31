@@ -39,18 +39,20 @@ Some cat assets and visual ideas are adapted from materials by bilibili creator 
 The game uses Poxiao Fonts' PoxiaoPixel Regular, distributed under the SIL Open Font License 1.1.
 
 字体构建默认读取 `assets_src/fonts/FZG_CN.ttf`，其完整许可文本在
-`assets_src/fonts/OFL.txt`。构建还会生成完整 Unicode cmap 字形目录、独立的
-ASCII bootstrap 字体和现有界面图集；使用随附字体时，这些新 NitroFS 字体文件合计约
-10.4 MiB，会相应增加 ROM 大小，且具体大小取决于所选字体的 cmap 覆盖范围。可通过
+`assets_src/fonts/OFL.txt`。它会把完整 Unicode cmap 栅格化为固定 24px 字形目录，
+并生成包含中英 Loading 文案的独立 bootstrap 字体。运行时主缓存固定为
+1024×128 A5I3（128 KiB），只装入当前页面字形；不再生成或使用旧的 22px subset/atlas。
+随附字体的 NitroFS 目录数据约为 10.4 MiB，实际大小取决于字体 cmap 覆盖范围。可通过
 `make glyph-catalog-assets` 单独更新它们。
 
 The font build reads `assets_src/fonts/FZG_CN.ttf` by default; its complete OFL
-text is at `assets_src/fonts/OFL.txt`. It also generates a complete Unicode cmap
-glyph catalog and a separate ASCII bootstrap font alongside the UI atlas. The
-catalog increases the NitroFS font payload in the ROM according to the selected
-font's cmap coverage. With the bundled font, the new NitroFS font files total
-about 10.4 MiB and increase the ROM by that amount. Run
-`make glyph-catalog-assets` to regenerate them alone.
+text is at `assets_src/fonts/OFL.txt`. It rasterizes the complete Unicode cmap
+into a fixed 24px glyph catalog and generates a separate bootstrap font with
+bilingual Loading text. The runtime main cache remains 1024×128 A5I3 (128 KiB)
+and holds only the current page's glyphs; the retired 22px subset/atlas is neither
+generated nor used. With the bundled font, the NitroFS catalog data is about
+10.4 MiB and increases the ROM by that amount, depending on cmap coverage. Run
+`make glyph-catalog-assets` to regenerate these assets alone.
 
 ## 项目状态 / Project Status
 

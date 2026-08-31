@@ -6,7 +6,6 @@
 #include <stdint.h>
 
 #include "generated/jimidou_glyph_format.h"
-#include "generated/jimidou_font_metrics.h"
 
 #define FONT_PRELOAD_CAPACITY 1024U
 #define FONT_PRELOAD_MANDATORY_COUNT 2U

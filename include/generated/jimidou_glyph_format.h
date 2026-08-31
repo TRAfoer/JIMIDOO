@@ -9,6 +9,17 @@
 #define JIMIDOO_GLYPH_RECORD_SIZE 18
 #define JIMIDOO_GLYPH_BUCKET_COUNT 4352
 
+typedef struct JimiDooGlyphMetric {
+    uint32_t codepoint;
+    uint16_t x;
+    uint16_t y;
+    uint16_t width;
+    uint16_t height;
+    int16_t advance_x;
+    int16_t bearing_x;
+    int16_t bearing_y;
+} JimiDooGlyphMetric;
+
 #if defined(_MSC_VER)
 #pragma pack(push, 1)
 #define JIMIDOO_GLYPH_PACKED

@@ -12,6 +12,7 @@ import argparse
 import os
 from pathlib import Path
 import struct
+import unicodedata
 
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFont
@@ -52,12 +53,14 @@ assert INDEX_HEADER.size == 20, "catalog index header layout must be fixed"
 
 
 def complete_codepoints(font_path: Path) -> list[int]:
-    """Return every valid Unicode scalar mapped by the source font, sorted."""
+    """Return every displayable Unicode scalar mapped by the source font."""
     cmap = TTFont(font_path, recalcTimestamp=False).getBestCmap() or {}
     return sorted(
         codepoint
         for codepoint in cmap
-        if 0 <= codepoint <= 0x10FFFF and not 0xD800 <= codepoint <= 0xDFFF
+        if 0 < codepoint <= 0x10FFFF
+        and not 0xD800 <= codepoint <= 0xDFFF
+        and unicodedata.category(chr(codepoint)) not in {"Cc", "Cf"}
     )
 
 
@@ -238,6 +241,17 @@ def write_format_header(header_path: Path) -> None:
                 f"#define JIMIDOO_GLYPH_VERSION {JIMIDOO_GLYPH_VERSION}",
                 f"#define JIMIDOO_GLYPH_RECORD_SIZE {JIMIDOO_GLYPH_RECORD_SIZE}",
                 f"#define JIMIDOO_GLYPH_BUCKET_COUNT {BUCKET_COUNT}",
+                "",
+                "typedef struct JimiDooGlyphMetric {",
+                "    uint32_t codepoint;",
+                "    uint16_t x;",
+                "    uint16_t y;",
+                "    uint16_t width;",
+                "    uint16_t height;",
+                "    int16_t advance_x;",
+                "    int16_t bearing_x;",
+                "    int16_t bearing_y;",
+                "} JimiDooGlyphMetric;",
                 "",
                 "#if defined(_MSC_VER)",
                 "#pragma pack(push, 1)",

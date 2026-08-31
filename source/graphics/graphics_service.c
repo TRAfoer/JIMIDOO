@@ -45,8 +45,6 @@ static uint8_t font_texture_pixels[FONT_TEXTURE_SIZE]
     __attribute__((aligned(4)));
 static uint8_t bootstrap_font_pixels[FONT_BOOTSTRAP_IMAGE_SIZE]
     __attribute__((aligned(4)));
-static uint16_t font_palette[FONT_PALETTE_ENTRIES]
-    __attribute__((aligned(4)));
 static uint8_t staged_font_texture_pixels[GRAPHICS_FONT_TEXTURE_MAX_BYTES]
     __attribute__((aligned(4)));
 static uint8_t glyph_scratch[FONT_GLYPH_SCRATCH_BYTES]
@@ -57,7 +55,7 @@ static FontCache staged_font_cache;
 static FontCatalog font_catalog;
 static bool runtime_font_cache_active;
 static int font_texture_id = -1;
-static unsigned int font_texture_width = JIMIDOO_FONT_ATLAS_WIDTH;
+static unsigned int font_texture_width = JIMIDOO_BOOTSTRAP_FONT_WIDTH;
 static uint16_t *sub_pixels;
 
 static bool readExactFile(const char *path, void *destination, size_t size)

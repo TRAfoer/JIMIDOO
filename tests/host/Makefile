@@ -152,7 +152,7 @@ test_audio_service.exe: test_audio_service.c ../../include/audio_service.h ../..
 test_music_stream.exe: test_music_stream.c ../../include/audio_service.h ../../source/audio/music_stream.c stubs/maxmod9.h stubs/nds.h
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /D_CRT_SECURE_NO_WARNINGS /Dfopen=testFopen /Istubs /I../../include test_music_stream.c ../../source/audio/music_stream.c /Fe:$@'
 
-test_texture_ids.exe: test_texture_ids.c ../../include/graphics_service.h ../../include/font_layout.h ../../include/generated/jimidou_font_metrics.h ../../include/game_config.h
+test_texture_ids.exe: test_texture_ids.c ../../include/graphics_service.h ../../include/font_layout.h ../../include/generated/jimidou_glyph_format.h ../../include/game_config.h
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /I../../include $< /Fe:$@'
 
 test_texture_cache.exe: test_texture_cache.c ../../include/graphics_service.h ../../source/graphics/cat_textures.c stubs/gl2d.h
@@ -161,7 +161,7 @@ test_texture_cache.exe: test_texture_cache.c ../../include/graphics_service.h ..
 test_battle_background.exe: test_battle_background.c ../../source/graphics/battle_background.c stubs/gl2d.h
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Dfopen=testFopen /Istubs /I../../include test_battle_background.c ../../source/graphics/battle_background.c /Fe:$@'
 
-test_font_layout.exe: test_font_layout.c ../../include/font_layout.h ../../include/font_cache.h ../../include/generated/jimidou_font_metrics.h ../../include/localization.h ../../source/graphics/font_layout.c ../../source/graphics/font_cache.c ../../source/localization/localization.c ../../source/localization/strings_zh_cn.c ../../source/localization/strings_en.c
+test_font_layout.exe: test_font_layout.c ../../include/font_layout.h ../../include/font_cache.h ../../include/generated/jimidou_glyph_format.h ../../include/localization.h ../../source/graphics/font_layout.c ../../source/graphics/font_cache.c ../../source/localization/localization.c ../../source/localization/strings_zh_cn.c ../../source/localization/strings_en.c
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /utf-8 /W4 /WX /I../../include test_font_layout.c ../../source/graphics/font_layout.c ../../source/graphics/font_cache.c ../../source/localization/localization.c ../../source/localization/strings_zh_cn.c ../../source/localization/strings_en.c /Fe:$@'
 
 test_font_cache.exe: test_font_cache.c ../../include/font_cache.h ../../include/font_layout.h ../../include/generated/jimidou_glyph_format.h ../../source/graphics/font_cache.c ../../source/graphics/font_layout.c

@@ -1,167 +1,79 @@
-"""Validate the NitroFS font texture consumed by the NDS renderers."""
+"""Validate the committed runtime glyph assets, not the retired subset atlas."""
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import re
+import struct
 import subprocess
-import sys
-import tempfile
 import unittest
-
-from PIL import Image
 
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_FONT = ROOT / "assets_src" / "fonts" / "FZG_CN.ttf"
-ATLAS = ROOT / "assets" / "fonts" / "jimidou_font_atlas.png"
-METRICS = ROOT / "include" / "generated" / "jimidou_font_metrics.h"
-RUNTIME_IMAGE = ROOT / "nitrofs" / "fonts" / "jimidou_font.a5i3.bin"
-RUNTIME_PALETTE = ROOT / "nitrofs" / "fonts" / "jimidou_font.pal.bin"
-CAT_IMAGES = ROOT / "nitrofs" / "cats"
-FONT_TEXTURE_LIMIT = 128 * 1024
-TEXTURE_VRAM_LIMIT = 3 * 128 * 1024
-CAT_CACHE_ACTION_LIMIT = 2 * 7
-MANDATORY_RUNTIME_GLYPHS = set("0123456789%+.-/:")
-METRIC = re.compile(
-    r"\{ 0x([0-9A-F]{4,6}), (-?\d+), (-?\d+), (-?\d+), (-?\d+), "
-    r"(-?\d+), (-?\d+), (-?\d+) \},"
+CATALOG_INDEX = ROOT / "nitrofs" / "fonts" / "jimidou_glyph_catalog.index.bin"
+CATALOG_DATA = ROOT / "nitrofs" / "fonts" / "jimidou_glyph_catalog.data.bin"
+BOOTSTRAP_IMAGE = ROOT / "nitrofs" / "fonts" / "jimidou_bootstrap_font.a5i3.bin"
+BOOTSTRAP_HEADER = ROOT / "include" / "generated" / "jimidou_bootstrap_font.h"
+LEGACY_RUNTIME_ARTIFACTS = (
+    ROOT / "assets" / "fonts" / "required_glyphs.txt",
+    ROOT / "assets" / "fonts" / "jimidou_subset.ttf",
+    ROOT / "assets" / "fonts" / "jimidou_font_atlas.png",
+    ROOT / "include" / "generated" / "jimidou_font_metrics.h",
+    ROOT / "nitrofs" / "fonts" / "jimidou_font.a5i3.bin",
+    ROOT / "nitrofs" / "fonts" / "jimidou_font.pal.bin",
 )
+INDEX_HEADER = struct.Struct("<4sHHHHII")
+BOOTSTRAP_METRIC = re.compile(r"\{ 0x([0-9A-F]+), ")
+LOADING_TEXT = "前往巷口...当前载入项目Entering the alley...Current item"
 
 
 class FontRuntimeArtifactTest(unittest.TestCase):
-    def build_catalog_font(self, output: Path) -> tuple[Path, Path]:
-        glyphs = output / "required_glyphs.txt"
-        subset = output / "jimidou_subset.ttf"
-        atlas = output / "jimidou_font_atlas.png"
-        metrics = output / "jimidou_font_metrics.h"
-        environment = os.environ.copy()
-        environment.setdefault("FONT_FILE", str(DEFAULT_FONT))
-        subprocess.run(
-            [sys.executable, "tools/extract_glyphs.py", "--output", str(glyphs)],
-            cwd=ROOT,
-            env=environment,
-            check=True,
+    def test_committed_catalog_is_24px_and_bootstrap_covers_bilingual_loading(self) -> None:
+        """A catalog-size regression or Loading glyph omission must fail on disk."""
+        magic, version, header_size, pixel_size, record_size, record_count, bucket_count = (
+            INDEX_HEADER.unpack_from(CATALOG_INDEX.read_bytes())
         )
-        subprocess.run(
-            [
-                sys.executable,
-                "tools/build_font.py",
-                "--glyphs",
-                str(glyphs),
-                "--output-font",
-                str(subset),
-                "--output-atlas",
-                str(atlas),
-                "--output-metrics",
-                str(metrics),
-            ],
-            cwd=ROOT,
-            env=environment,
-            check=True,
-        )
-        return atlas, metrics
+        self.assertEqual(magic, b"JGC1")
+        self.assertEqual(version, 1)
+        self.assertEqual(header_size, INDEX_HEADER.size)
+        self.assertEqual(pixel_size, 24)
+        self.assertEqual(record_size, 18)
+        self.assertGreater(record_count, 0)
+        self.assertEqual(bucket_count, 0x1100)
+        self.assertGreater(CATALOG_DATA.stat().st_size, 0)
 
-    def convert(self, output: Path, atlas: Path) -> tuple[Path, Path]:
-        image = output / "jimidou_font.a5i3.bin"
-        palette = output / "jimidou_font.pal.bin"
-        subprocess.run(
-            [
-                sys.executable,
-                "tools/convert_font_atlas.py",
-                "--input-atlas",
-                str(atlas),
-                "--output-image",
-                str(image),
-                "--output-palette",
-                str(palette),
-            ],
+        metrics = {
+            int(codepoint, 16)
+            for codepoint in BOOTSTRAP_METRIC.findall(
+                BOOTSTRAP_HEADER.read_text(encoding="utf-8")
+            )
+        }
+        self.assertTrue({ord(character) for character in LOADING_TEXT} <= metrics)
+        self.assertEqual(BOOTSTRAP_IMAGE.stat().st_size, 256 * 256)
+
+    def test_catalog_target_has_no_subset_atlas_prerequisites(self) -> None:
+        """Building release glyph assets must invoke only the complete catalog producer."""
+        result = subprocess.run(
+            ["make", "--no-print-directory", "--dry-run", "--always-make",
+             "glyph-catalog-assets"],
             cwd=ROOT,
             check=True,
+            text=True,
+            capture_output=True,
         )
-        return image, palette
+        self.assertIn("GLYPH.CATALOG", result.stdout)
+        self.assertNotIn("GLYPHS", result.stdout)
+        self.assertNotIn("FONT    ", result.stdout)
+        self.assertNotIn("FONT.NDS", result.stdout)
 
-    def test_a5i3_runtime_texture_is_deterministic_bounded_and_covered(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            first = Path(temporary) / "first"
-            second = Path(temporary) / "second"
-            first.mkdir()
-            second.mkdir()
-            generated = Path(temporary) / "generated"
-            generated.mkdir()
-            fresh_atlas, fresh_metrics = self.build_catalog_font(generated)
-            first_image, first_palette = self.convert(first, fresh_atlas)
-            second_image, second_palette = self.convert(second, fresh_atlas)
-
-            image_data = first_image.read_bytes()
-            palette_data = first_palette.read_bytes()
-            cat_payload_sizes = sorted(
-                (path.stat().st_size for path in CAT_IMAGES.glob("*.img.bin")),
-                reverse=True,
-            )
-            self.assertEqual(len(cat_payload_sizes), 35)
-            self.assertLessEqual(len(image_data), FONT_TEXTURE_LIMIT)
-            self.assertLessEqual(
-                len(image_data) + sum(cat_payload_sizes[:CAT_CACHE_ACTION_LIMIT]),
-                TEXTURE_VRAM_LIMIT,
-            )
-            self.assertEqual(image_data, second_image.read_bytes())
-            self.assertEqual(palette_data, second_palette.read_bytes())
-            self.assertEqual(image_data, RUNTIME_IMAGE.read_bytes())
-            self.assertEqual(palette_data, RUNTIME_PALETTE.read_bytes())
-            self.assertEqual(fresh_atlas.read_bytes(), ATLAS.read_bytes())
-            self.assertEqual(fresh_metrics.read_bytes(), METRICS.read_bytes())
-
-            with Image.open(fresh_atlas) as atlas:
-                width, height = atlas.size
-                texture_height = 1 << (height - 1).bit_length()
-                self.assertEqual(len(image_data), width * texture_height)
-                padding = image_data[width * height :]
-                self.assertFalse(set(padding) - {0})
-                samples = atlas.convert("L").tobytes()
-                expected = bytes(
-                    0 if sample == 0
-                    else (max(1, (sample * 31 + 127) // 255) << 3) | 1
-                    for sample in samples
-                )
-                self.assertEqual(image_data[: width * height], expected)
-
-            self.assertEqual(len(palette_data), 8 * 2)
-            self.assertEqual(int.from_bytes(palette_data[:2], "little"), 0)
-            self.assertEqual(
-                [int.from_bytes(palette_data[index : index + 2], "little")
-                 for index in range(2, len(palette_data), 2)],
-                [0x7FFF] * 7,
-            )
-
-            metrics = [
-                (int(values[0], 16), *(int(value) for value in values[1:]))
-                for values in METRIC.findall(fresh_metrics.read_text(encoding="utf-8"))
-            ]
-            self.assertTrue(metrics)
-            metric_codepoints = {codepoint for codepoint, *_ in metrics}
-            self.assertTrue(
-                {ord(character) for character in MANDATORY_RUNTIME_GLYPHS}
-                <= metric_codepoints
-            )
-            for codepoint, x, y, glyph_width, glyph_height, _, _, _ in metrics:
-                if chr(codepoint).isspace():
-                    continue
-                rows = (
-                    image_data[row * width + x : row * width + x + glyph_width]
-                    for row in range(y, y + glyph_height)
-                )
-                self.assertTrue(
-                    any(pixel >> 3 for row in rows for pixel in row),
-                    f"U+{codepoint:04X} has no runtime alpha coverage",
-                )
-
-    def test_rom_build_depends_on_runtime_font_artifacts(self) -> None:
-        makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
-        self.assertRegex(
-            makefile,
-            r"(?m)^\$\(ROM\):\s+\$\(FONT_RUNTIME_ASSETS\)\s*$",
+    def test_retired_subset_atlas_artifacts_are_not_shipped(self) -> None:
+        """The old 22px atlas must not be available for runtime fallback."""
+        self.assertFalse(
+            any(path.exists() for path in LEGACY_RUNTIME_ARTIFACTS),
+            "retired runtime artifacts: " + ", ".join(
+                str(path.relative_to(ROOT))
+                for path in LEGACY_RUNTIME_ARTIFACTS if path.exists()
+            ),
         )
 
 

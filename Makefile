@@ -44,21 +44,11 @@ AUDIODIRS	:= assets/audio/sfx
 # List of folders to combine into the root of NitroFS:
 NITROFSDIR	:= nitrofs
 
-FONT_CATALOGS	:= source/localization/strings_zh_cn.c \
-		   source/localization/strings_en.c
 DEFAULT_FONT_SOURCE	:= assets_src/fonts/FZG_CN.ttf
 FONT_SOURCE	?= $(if $(strip $(FONT_FILE)),$(FONT_FILE),$(DEFAULT_FONT_SOURCE))
 empty	:=
 space	:= $(empty) $(empty)
 FONT_SOURCE_PREREQUISITE	= $(subst $(space),\$(space),$(FONT_SOURCE))
-FONT_GLYPHS	:= assets/fonts/required_glyphs.txt
-FONT_SUBSET	:= assets/fonts/jimidou_subset.ttf
-FONT_ATLAS	:= assets/fonts/jimidou_font_atlas.png
-FONT_METRICS	:= include/generated/jimidou_font_metrics.h
-FONT_GENERATED_ASSETS	:= $(FONT_SUBSET) $(FONT_ATLAS) $(FONT_METRICS)
-FONT_RUNTIME_IMAGE	:= nitrofs/fonts/jimidou_font.a5i3.bin
-FONT_RUNTIME_PALETTE	:= nitrofs/fonts/jimidou_font.pal.bin
-FONT_RUNTIME_ASSETS	:= $(FONT_RUNTIME_IMAGE) $(FONT_RUNTIME_PALETTE)
 FONT_GLYPH_CATALOG_INDEX	:= nitrofs/fonts/jimidou_glyph_catalog.index.bin
 FONT_GLYPH_CATALOG_DATA	:= nitrofs/fonts/jimidou_glyph_catalog.data.bin
 FONT_GLYPH_FORMAT_HEADER	:= include/generated/jimidou_glyph_format.h
@@ -107,7 +97,7 @@ NITROFS_CAT_PAYLOADS	:= $(sort $(wildcard $(NITROFSDIR)/cats/*.img.bin) \
 NITROFS_BACKGROUND_PAYLOADS := $(sort $(wildcard $(NITROFSDIR)/backgrounds/*.img.bin) \
 					$(wildcard $(NITROFSDIR)/backgrounds/*.pal.bin))
 NITROFS_BGM_PAYLOADS	:= $(sort $(wildcard $(NITROFSDIR)/audio/*.wav))
-NITROFS_FONT_PAYLOADS	:= $(FONT_RUNTIME_ASSETS) $(FONT_GLYPH_CATALOG_ASSETS)
+NITROFS_FONT_PAYLOADS	:= $(FONT_GLYPH_CATALOG_ASSETS)
 NITROFS_PAYLOADS	:= $(sort $(NITROFS_CAT_PAYLOADS) \
 				   $(NITROFS_BACKGROUND_PAYLOADS) \
 				   $(NITROFS_BGM_PAYLOADS) \
@@ -213,7 +203,7 @@ OBJS_SOURCES	:= $(addsuffix .o,$(addprefix $(BUILDDIR)/,$(SOURCES_S))) \
 		   $(addsuffix .o,$(addprefix $(BUILDDIR)/,$(SOURCES_C))) \
 		   $(addsuffix .o,$(addprefix $(BUILDDIR)/,$(SOURCES_CPP)))
 
-$(OBJS_SOURCES): $(FONT_METRICS)
+$(OBJS_SOURCES): $(FONT_GLYPH_GENERATED_ASSETS)
 
 OBJS		:= $(OBJS_ASSETS) $(OBJS_SOURCES)
 
@@ -222,20 +212,17 @@ DEPS		:= $(OBJS:.o=.d)
 # Targets
 # -------
 
-.PHONY: all asset-deps assets clean dump dldipatch font-runtime-assets glyph-catalog-assets host-test sdimage
+.PHONY: all asset-deps assets clean dump dldipatch glyph-catalog-assets host-test sdimage
 
 all: $(ROM)
 
 asset-deps:
 	$(PYTHON) -m pip install --requirement tools/requirements-assets.txt
 
-assets: font-runtime-assets glyph-catalog-assets
-
-font-runtime-assets: $(FONT_RUNTIME_ASSETS)
+assets: glyph-catalog-assets
 
 glyph-catalog-assets: $(FONT_GLYPH_GENERATED_ASSETS)
 
-$(ROM): $(FONT_RUNTIME_ASSETS)
 $(ROM): $(FONT_GLYPH_CATALOG_ASSETS)
 
 ifneq ($(strip $(NITROFSDIR)),)
@@ -244,25 +231,6 @@ ifneq ($(SOURCES_AUDIO),)
 $(ROM): $(SOUNDBANK_BINARY)
 endif
 endif
-
-$(FONT_GLYPHS): $(FONT_CATALOGS) tools/extract_glyphs.py
-	@echo "  GLYPHS  $^"
-	$(V)$(PYTHON) tools/extract_glyphs.py --output $(FONT_GLYPHS)
-
-$(FONT_GENERATED_ASSETS) &: $(FONT_GLYPHS) $(FONT_SOURCE_PREREQUISITE) tools/build_font.py
-	@echo "  FONT    $^"
-	$(V)$(PYTHON) tools/build_font.py $(FONT_FILE_ARGUMENT) \
-		--glyphs $(FONT_GLYPHS) \
-		--output-font $(FONT_SUBSET) \
-		--output-atlas $(FONT_ATLAS) \
-		--output-metrics $(FONT_METRICS)
-
-$(FONT_RUNTIME_ASSETS) &: $(FONT_ATLAS) $(FONT_METRICS) tools/convert_font_atlas.py
-	@echo "  FONT.NDS $^"
-	$(V)$(PYTHON) tools/convert_font_atlas.py \
-		--input-atlas $(FONT_ATLAS) \
-		--output-image $(FONT_RUNTIME_IMAGE) \
-		--output-palette $(FONT_RUNTIME_PALETTE)
 
 $(FONT_GLYPH_GENERATED_ASSETS) &: $(FONT_SOURCE_PREREQUISITE) tools/build_glyph_catalog.py
 	@echo "  GLYPH.CATALOG  $^"

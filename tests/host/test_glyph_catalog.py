@@ -23,6 +23,7 @@ from build_glyph_catalog import (  # noqa: E402 - imported after tools path setu
     JIMIDOO_GLYPH_VERSION,
     build_bootstrap,
     build_catalog,
+    complete_codepoints,
 )
 
 
@@ -115,6 +116,12 @@ def parse_catalog(index_path: Path, data_path: Path) -> Catalog:
 
 
 class GlyphCatalogTest(unittest.TestCase):
+    def test_catalog_omits_non_displayable_control_codepoints(self) -> None:
+        """C0/C1 and format controls must not consume catalog records."""
+        with tempfile.TemporaryDirectory() as temporary:
+            font = build_fixture_font(Path(temporary) / "fixture.ttf", "A\x00\x1F\x7F\u00AD")
+            self.assertEqual(complete_codepoints(font), [0x41])
+
     def test_catalog_is_sorted_bucketed_and_nibble_packed(self) -> None:
         """A cmap order or coverage-packing regression must be visible on disk."""
         with tempfile.TemporaryDirectory() as temporary:

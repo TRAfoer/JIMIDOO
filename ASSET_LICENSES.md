@@ -5,9 +5,9 @@ code, not automatically to the assets listed here.
 
 ## Font
 
-Source Han Sans CN Regular and its generated font derivatives are available
-under the SIL Open Font License 1.1. See `THIRD_PARTY_NOTICES.md` and
-`assets_src/fonts/OFL.txt`.
+Poxiao Fonts' PoxiaoPixel Regular and its generated glyph-catalog derivatives
+are available under the SIL Open Font License 1.1. See `THIRD_PARTY_NOTICES.md`
+and `assets_src/fonts/OFL.txt`.
 
 ## Cat artwork
 

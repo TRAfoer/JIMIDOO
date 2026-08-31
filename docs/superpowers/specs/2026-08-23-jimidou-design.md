@@ -541,7 +541,8 @@ NDS 运行验证覆盖：
 
 ## 21. 完整字形缓存与页面 Loading
 
-当前仅把本地化表中已出现的字符烘焙为一张常驻纹理，字形增加后会迫使
-24px 图集从 128 KiB 增长到 256 KiB。后续改为完整离线字形库与运行时页面
-缓存，详细规格见
+已改为完整离线字形库与运行时页面缓存：`FZG_CN.ttf` 的完整 cmap 以固定 24px
+生成目录，主缓存保持 1024×128 A5I3（128 KiB），并使用独立中英 Loading
+bootstrap 字体。旧 22px subset/atlas 与其 runtime palette/metrics 不再生成或使用。
+详细规格见
 `docs/superpowers/specs/2026-08-30-full-glyph-cache-loading-design.md`。

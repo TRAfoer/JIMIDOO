@@ -150,6 +150,21 @@ void loadingSceneReport(unsigned int loaded, unsigned int total,
     }
 }
 
+GraphicsFontPreloadStatus loadingScenePreloadFont(
+    const FontPreloadRequest *request)
+{
+    GraphicsFontPreloadStatus status =
+        graphicsFontPreload(request, loadingSceneReport, NULL);
+
+    if (status != GRAPHICS_FONT_PRELOAD_OK) {
+        loadingSceneFail(
+            status == GRAPHICS_FONT_PRELOAD_WORKING_SET_TOO_LARGE ?
+                LOADING_SCENE_FAILURE_TEXT_CAPACITY :
+                LOADING_SCENE_FAILURE_GLYPH_LOAD);
+    }
+    return status;
+}
+
 void loadingSceneFail(LoadingSceneFailure failure)
 {
     if (!loading_active || loading_failed) {

@@ -1,6 +1,7 @@
 #ifndef LOADING_SCENE_H
 #define LOADING_SCENE_H
 
+#include "graphics_service.h"
 #include "localization.h"
 
 typedef void (*LoadingSceneVBlankWaiter)(void *context);
@@ -15,6 +16,8 @@ void loadingSceneBegin(Language language, const char *item,
                        void *wait_context);
 void loadingSceneReport(unsigned int loaded, unsigned int total,
                         void *context);
+GraphicsFontPreloadStatus loadingScenePreloadFont(
+    const FontPreloadRequest *request);
 void loadingSceneFail(LoadingSceneFailure failure);
 void loadingSceneFinish(void);
 

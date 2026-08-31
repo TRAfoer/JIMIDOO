@@ -19,7 +19,10 @@ static unsigned int maximum_progress_segments;
 static unsigned int vblank_calls;
 static bool saw_heading;
 static bool saw_item_label;
-static bool saw_failure;
+static bool saw_text_capacity_failure;
+static bool saw_glyph_load_failure;
+static GraphicsFontPreloadStatus injected_preload_status;
+static unsigned int injected_preload_calls;
 
 int fontTextWidth(const char *text, unsigned int scale)
 {
@@ -106,10 +109,26 @@ void graphicsBootstrapTextDrawSub(int x, int y, unsigned int scale,
     if (strstr(text, textGet(TEXT_LOADING_CURRENT_ITEM)) != NULL) {
         saw_item_label = true;
     }
-    if (strcmp(text, textGet(TEXT_LOADING_ERROR_TOO_MUCH_TEXT)) == 0 ||
-        strcmp(text, textGet(TEXT_LOADING_ERROR_GLYPH_LOAD)) == 0) {
-        saw_failure = true;
+    if (strcmp(text, textGet(TEXT_LOADING_ERROR_TOO_MUCH_TEXT)) == 0) {
+        saw_text_capacity_failure = true;
     }
+    if (strcmp(text, textGet(TEXT_LOADING_ERROR_GLYPH_LOAD)) == 0) {
+        saw_glyph_load_failure = true;
+    }
+}
+
+GraphicsFontPreloadStatus graphicsFontPreload(
+    const FontPreloadRequest *request, FontLoadProgressCallback callback,
+    void *context)
+{
+    unsigned int loaded;
+
+    assert(request != NULL);
+    ++injected_preload_calls;
+    for (loaded = 1u; loaded <= request->count; ++loaded) {
+        callback(loaded, request->count + 1u, context);
+    }
+    return injected_preload_status;
 }
 
 static void waitForVBlank(void *context)
@@ -132,27 +151,27 @@ static void resetObservations(void)
     vblank_calls = 0u;
     saw_heading = false;
     saw_item_label = false;
-    saw_failure = false;
+    saw_text_capacity_failure = false;
+    saw_glyph_load_failure = false;
+    injected_preload_calls = 0u;
 }
 
-static void assertLoadingFailureRemainsVisible(Language language,
-                                               LoadingSceneFailure failure)
+static void assertPreloadFailureRemainsVisible(
+    Language language, GraphicsFontPreloadStatus preload_status,
+    LoadingSceneFailure expected_failure)
 {
+    FontPreloadRequest request = {0};
     unsigned int clears_after_failure;
-    unsigned int loaded;
-    GraphicsFontPreloadStatus preload_status =
-        GRAPHICS_FONT_PRELOAD_UPLOAD_ERROR;
 
     resetObservations();
+    request.count = 10u;
+    injected_preload_status = preload_status;
     loadingSceneBegin(language, "Glyph cache", waitForVBlank, NULL);
-    for (loaded = 1u; loaded <= 10u; ++loaded) {
-        loadingSceneReport(loaded, 11u, NULL);
-    }
-    if (preload_status == GRAPHICS_FONT_PRELOAD_UPLOAD_ERROR) {
-        loadingSceneFail(failure);
-    }
+    assert(loadingScenePreloadFont(&request) == preload_status);
+    assert(injected_preload_calls == 1u);
     clears_after_failure = sub_clears;
-    assert(saw_failure);
+    assert(expected_failure == LOADING_SCENE_FAILURE_TEXT_CAPACITY ?
+           saw_text_capacity_failure : saw_glyph_load_failure);
     assert(current_progress_segments < 12u);
     assert(maximum_progress_segments < 12u);
 
@@ -195,9 +214,11 @@ int main(void)
 {
     assertLoadingPresentation(LANG_ZH_CN);
     assertLoadingPresentation(LANG_EN);
-    assertLoadingFailureRemainsVisible(
-        LANG_ZH_CN, LOADING_SCENE_FAILURE_TEXT_CAPACITY);
-    assertLoadingFailureRemainsVisible(
-        LANG_EN, LOADING_SCENE_FAILURE_GLYPH_LOAD);
+    assertPreloadFailureRemainsVisible(
+        LANG_ZH_CN, GRAPHICS_FONT_PRELOAD_WORKING_SET_TOO_LARGE,
+        LOADING_SCENE_FAILURE_TEXT_CAPACITY);
+    assertPreloadFailureRemainsVisible(
+        LANG_EN, GRAPHICS_FONT_PRELOAD_UPLOAD_ERROR,
+        LOADING_SCENE_FAILURE_GLYPH_LOAD);
     return 0;
 }

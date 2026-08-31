@@ -63,12 +63,8 @@ static bool transitionToScene(SceneId scene, const char *item,
         loadingSceneFail(LOADING_SCENE_FAILURE_TEXT_CAPACITY);
         runSafeLoop(transition_audio_available);
     }
-    status = graphicsFontPreload(&request, loadingSceneReport, NULL);
+    status = loadingScenePreloadFont(&request);
     if (status != GRAPHICS_FONT_PRELOAD_OK) {
-        loadingSceneFail(
-            status == GRAPHICS_FONT_PRELOAD_WORKING_SET_TOO_LARGE ?
-                LOADING_SCENE_FAILURE_TEXT_CAPACITY :
-                LOADING_SCENE_FAILURE_GLYPH_LOAD);
         runSafeLoop(transition_audio_available);
     }
     loadingSceneFinish();

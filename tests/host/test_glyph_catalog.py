@@ -128,9 +128,11 @@ class GlyphCatalogTest(unittest.TestCase):
                              (0x0000, 0x0009, 0x200B, 0x2028, 0x2029)))
 
     def test_catalog_omits_non_displayable_control_codepoints(self) -> None:
-        """C0/C1 and format controls must not consume catalog records."""
+        """C0/C1, format, and line-separator controls must not consume records."""
         with tempfile.TemporaryDirectory() as temporary:
-            font = build_fixture_font(Path(temporary) / "fixture.ttf", "A\x00\x1F\x7F\u00AD")
+            font = build_fixture_font(
+                Path(temporary) / "fixture.ttf", "A\x00\x1F\x7F\u00AD\u2028\u2029"
+            )
             self.assertEqual(complete_codepoints(font), [0x41])
 
     def test_catalog_is_sorted_bucketed_and_nibble_packed(self) -> None:

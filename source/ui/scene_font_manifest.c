@@ -30,7 +30,8 @@ static bool addCommon(FontPreloadRequest *request)
     return fontPreloadRequestAddText(
         request,
         " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-        "+-%./:<>?[]加载中");
+        "+-%./:<>?[]加载中文字过多字形载入失败"
+        "Too much textGlyph loading failed");
 }
 
 static bool addNavigation(FontPreloadRequest *request)

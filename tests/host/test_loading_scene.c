@@ -7,11 +7,13 @@
 #include "loading_scene.h"
 #include "localization.h"
 
-static unsigned int top_rects;
-static unsigned int top_full_black_rects;
 static unsigned int top_dim_calls;
 static unsigned int sub_dim_calls;
 static unsigned int sub_clears;
+static unsigned int background_next_calls;
+static unsigned int background_load_calls;
+static unsigned int background_draw_calls;
+static unsigned int background_reset_calls;
 static unsigned int vblank_calls;
 static unsigned int top_heading_draws;
 static unsigned int sub_heading_draws;
@@ -19,9 +21,12 @@ static int top_heading_x;
 static int top_heading_y;
 static int sub_heading_x;
 static int sub_heading_y;
-static bool saw_text_capacity_failure;
-static bool saw_glyph_load_failure;
+static bool top_text_capacity_failure;
+static bool top_glyph_load_failure;
+static bool sub_text_capacity_failure;
+static bool sub_glyph_load_failure;
 static bool previous_frame_available;
+static bool background_load_succeeds;
 static GraphicsFontPreloadStatus injected_preload_status;
 static unsigned int injected_preload_calls;
 
@@ -56,12 +61,12 @@ void graphicsTopFillGradient(uint16_t a, uint16_t b, uint16_t c, uint16_t d)
 }
 void graphicsTopFillRect(int x, int y, int width, int height, uint16_t color)
 {
-    assert(x >= 0 && width > 0 && x + width <= 256);
-    assert(y >= 0 && height > 0 && y + height <= 192);
-    ++top_rects;
-    if (x == 0 && y == 0 && width == 256 && height == 192 && color == 0u) {
-        ++top_full_black_rects;
-    }
+    (void)x;
+    (void)y;
+    (void)width;
+    (void)height;
+    (void)color;
+    assert(!"Loading must use a battle background, not a top-screen fill");
 }
 void graphicsSubClear(uint16_t color)
 {
@@ -86,10 +91,10 @@ void graphicsTextDrawTop(int x, int y, unsigned int scale, uint16_t color,
         top_heading_y = y;
     }
     if (strcmp(text, textGet(TEXT_LOADING_ERROR_TOO_MUCH_TEXT)) == 0) {
-        saw_text_capacity_failure = true;
+        top_text_capacity_failure = true;
     }
     if (strcmp(text, textGet(TEXT_LOADING_ERROR_GLYPH_LOAD)) == 0) {
-        saw_glyph_load_failure = true;
+        top_glyph_load_failure = true;
     }
 }
 void graphicsTextDrawSub(int x, int y, unsigned int scale, uint16_t color,
@@ -115,11 +120,37 @@ void graphicsBootstrapTextDrawSub(int x, int y, unsigned int scale,
         sub_heading_y = y;
     }
     if (strcmp(text, textGet(TEXT_LOADING_ERROR_TOO_MUCH_TEXT)) == 0) {
-        saw_text_capacity_failure = true;
+        sub_text_capacity_failure = true;
     }
     if (strcmp(text, textGet(TEXT_LOADING_ERROR_GLYPH_LOAD)) == 0) {
-        saw_glyph_load_failure = true;
+        sub_glyph_load_failure = true;
     }
+}
+
+BattleBackgroundId battleBackgroundNext(uint32_t *state, uint32_t entropy)
+{
+    (void)entropy;
+    assert(state != NULL);
+    ++background_next_calls;
+    *state += 1u;
+    return (BattleBackgroundId)(*state % BATTLE_BACKGROUND_COUNT);
+}
+
+bool battleBackgroundLoad(BattleBackgroundId background)
+{
+    assert((unsigned int)background < BATTLE_BACKGROUND_COUNT);
+    ++background_load_calls;
+    return background_load_succeeds;
+}
+
+void battleBackgroundDraw(void)
+{
+    ++background_draw_calls;
+}
+
+void battleBackgroundReset(void)
+{
+    ++background_reset_calls;
 }
 
 GraphicsFontPreloadStatus graphicsFontPreload(
@@ -144,11 +175,13 @@ static void waitForVBlank(void *context)
 
 static void resetObservations(void)
 {
-    top_rects = 0u;
-    top_full_black_rects = 0u;
     top_dim_calls = 0u;
     sub_dim_calls = 0u;
     sub_clears = 0u;
+    background_next_calls = 0u;
+    background_load_calls = 0u;
+    background_draw_calls = 0u;
+    background_reset_calls = 0u;
     vblank_calls = 0u;
     top_heading_draws = 0u;
     sub_heading_draws = 0u;
@@ -156,8 +189,11 @@ static void resetObservations(void)
     top_heading_y = -1;
     sub_heading_x = -1;
     sub_heading_y = -1;
-    saw_text_capacity_failure = false;
-    saw_glyph_load_failure = false;
+    top_text_capacity_failure = false;
+    top_glyph_load_failure = false;
+    sub_text_capacity_failure = false;
+    sub_glyph_load_failure = false;
+    background_load_succeeds = true;
     injected_preload_calls = 0u;
 }
 
@@ -176,16 +212,22 @@ static void assertPreloadFailureRemainsVisible(
     assert(loadingScenePreloadFont(&request) == preload_status);
     assert(injected_preload_calls == 1u);
     clears_after_failure = sub_clears;
-    assert(expected_failure == LOADING_SCENE_FAILURE_TEXT_CAPACITY ?
-           saw_text_capacity_failure : saw_glyph_load_failure);
+    if (expected_failure == LOADING_SCENE_FAILURE_TEXT_CAPACITY) {
+        assert(top_text_capacity_failure && sub_text_capacity_failure);
+    } else {
+        assert(top_glyph_load_failure && sub_glyph_load_failure);
+    }
     assert(top_dim_calls == 1u);
     assert(sub_dim_calls == 1u);
+    assert(background_load_calls == 1u);
+    assert(background_draw_calls == 1u);
 
     loadingSceneReport(10u, 10u, NULL);
     loadingSceneFinish();
     assert(sub_clears == clears_after_failure);
     assert(top_dim_calls == 1u);
     assert(sub_dim_calls == 1u);
+    assert(background_reset_calls == 0u);
 }
 
 static void assertLoadingPresentation(Language language, bool has_previous)
@@ -207,11 +249,13 @@ static void assertLoadingPresentation(Language language, bool has_previous)
     assert(sub_heading_draws == 1u);
     assert(top_heading_x == 104 && top_heading_y == 84);
     assert(sub_heading_x == 104 && sub_heading_y == 84);
-    assert(top_dim_calls == (has_previous ? 1u : 0u));
+    assert(top_dim_calls == 1u);
     assert(sub_dim_calls == (has_previous ? 1u : 0u));
-    assert(top_full_black_rects == (has_previous ? 0u : 1u));
     assert(sub_clears == (has_previous ? 0u : 1u));
-    assert(top_rects == (has_previous ? 0u : 1u));
+    assert(background_next_calls == 1u);
+    assert(background_load_calls == 1u);
+    assert(background_draw_calls == 1u);
+    assert(background_reset_calls == 1u);
     assert(vblank_calls >= 12u);
 }
 

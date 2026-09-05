@@ -105,10 +105,25 @@ static void assertBattleAndDebugContainEveryRuntimeCaption(void)
     assertContainsText(&request, "0123456789%<>?LRAY.-:");
 }
 
+static void assertEverySceneCanRenderEitherLoadingFailure(void)
+{
+    SceneFontContext context = {0};
+    SceneId scene;
+
+    context.player_cat = CAT_ORANGE;
+    context.enemy_cat = CAT_TABBY;
+    for (scene = SCENE_TITLE; scene < SCENE_COUNT; ++scene) {
+        FontPreloadRequest request = build(scene, LANG_ZH_CN, &context);
+        assertContainsText(&request,
+            "文字过多字形载入失败Too much textGlyph loading failed");
+    }
+}
+
 int main(void)
 {
     assertTitleAndSelectorsContainTheirVisibleLabels();
     assertPreviewPagesAndRewardContainDynamicPageText();
     assertBattleAndDebugContainEveryRuntimeCaption();
+    assertEverySceneCanRenderEitherLoadingFailure();
     return 0;
 }

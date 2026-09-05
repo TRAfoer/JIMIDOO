@@ -16,7 +16,9 @@ static void *loading_wait_context;
 static unsigned int loading_vblanks;
 static bool loading_active;
 static bool loading_failed;
+static bool loading_background_loaded;
 static LoadingSceneFailure loading_failure;
+static uint32_t loading_background_state = UINT32_C(0x4C6F6164);
 
 static int centeredTextX(const char *text)
 {
@@ -47,13 +49,18 @@ static void drawLoadingTextSub(void)
 static void drawInitialFrame(void)
 {
     bool preserve_previous = graphicsPreviousFrameAvailable();
+    BattleBackgroundId background = battleBackgroundNext(
+        &loading_background_state, UINT32_C(0x696E6721));
+
+    loading_background_loaded = battleBackgroundLoad(background);
 
     graphicsFrameBegin();
-    if (preserve_previous) {
-        graphicsTopDim();
+    if (loading_background_loaded) {
+        battleBackgroundDraw();
     } else {
         graphicsTopFillRect(0, 0, 256, 192, RGB15(0, 0, 0));
     }
+    graphicsTopDim();
     drawLoadingTextTop();
     graphicsFrameEnd();
     if (preserve_previous) {
@@ -79,6 +86,7 @@ void loadingSceneBegin(Language language, const char *item,
     loading_vblanks = 0u;
     loading_active = true;
     loading_failed = false;
+    loading_background_loaded = false;
     drawInitialFrame();
 }
 
@@ -144,6 +152,10 @@ void loadingSceneFinish(void)
             loading_waiter(loading_wait_context);
         }
         ++loading_vblanks;
+    }
+    if (loading_background_loaded) {
+        battleBackgroundReset();
+        loading_background_loaded = false;
     }
     loading_active = false;
 }

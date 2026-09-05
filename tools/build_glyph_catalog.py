@@ -49,7 +49,7 @@ BOOTSTRAP_PALETTE_INDEX = 7
 BOOTSTRAP_HEADER_FORMAT = "<4sHHIHHHHII"
 BOOTSTRAP_HEADER = struct.Struct(BOOTSTRAP_HEADER_FORMAT)
 BOOTSTRAP_LOADING_TEXT = (
-    "前往巷口...当前载入项目Entering the alley...Current item"
+    "加载中...Loading..."
     "TitlePre-battleRewardsCat selectorCrisis selectorBattleDebug"
     "文字过多字形载入失败Too much textGlyph loading failed"
 )

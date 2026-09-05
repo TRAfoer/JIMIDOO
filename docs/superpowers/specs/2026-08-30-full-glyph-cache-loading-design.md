@@ -1,4 +1,4 @@
-# 基米斗完整字形缓存与巷战 Loading 设计
+# 基米斗完整字形缓存与 Loading 设计
 
 ## 目标
 
@@ -17,7 +17,7 @@
 - `nitrofs/fonts/jimidou_glyph_data.bin`：每像素 4-bit coverage，两个像素一字节；
   运行时展开为 A5I3，alpha 从 0–15 映射到 0–31，颜色索引固定为 7。
 - `include/generated/jimidou_bootstrap_font.h` 与
-  `nitrofs/fonts/jimidou_bootstrap_font.a5i3.bin`：只包含巷战 Loading、缺字方框、
+  `nitrofs/fonts/jimidou_bootstrap_font.a5i3.bin`：只包含 Loading、缺字方框、
   ASCII 数字及标点，独立常驻且不参与主缓存替换。
 
 二级索引按 `codepoint >> 8` 分桶。运行时常驻分桶目录，但按需从 NitroFS
@@ -57,13 +57,13 @@ bool graphicsFontContains(uint32_t codepoint);
 猫名、四行动名、全部 HUD/结算/AI 调试文字、数字和符号，战斗循环不触发缓存
 miss I/O。
 
-## 双屏巷战 Loading
+## 双屏画面保留 Loading
 
-采用已确认的 B 方案。上屏为夜色巷口和朝右行走的猫剪影，下屏显示
-“前往巷口...”/`Entering the alley...`、当前载入项目及分段进度条。Loading
-使用独立 bootstrap 字体与程序绘制图形，因此主缓存清空期间仍可显示。
+若已有上一帧，上下屏均保留该帧并只压暗一次；若没有可用前帧，上下屏使用纯黑背景。
+两屏分别在中央显示“加载中...”/`Loading...`，不绘制猫剪影、巷道、装饰卡片或可视进度条。
+首次启动由 bootstrap 字体显示文字，后续过渡使用当前字体缓存与常驻 bootstrap 下屏绘制器。
 
-Loading 至少显示 12 帧；实际加载更久时按完成字形数更新进度。加载结束后等到
+Loading 至少显示 12 帧；实际加载更久时保留同一压暗画面，不重复叠加遮罩。加载结束后等到
 下一次 VBlank 再切换目标页面，防止一帧残留或闪烁。语言切换、标题到选猫、
 选猫到危机、危机到预览、预览到战斗、战斗到奖励/选猫以及 Debug 入口都经过
 同一页面转换服务。

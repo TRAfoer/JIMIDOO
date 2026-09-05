@@ -57,6 +57,7 @@ static bool runtime_font_cache_active;
 static int font_texture_id = -1;
 static unsigned int font_texture_width = JIMIDOO_BOOTSTRAP_FONT_WIDTH;
 static uint16_t *sub_pixels;
+static bool previous_frame_available;
 
 static uint16_t readU16(const uint8_t *bytes)
 {
@@ -332,6 +333,7 @@ bool graphicsInit(void)
     int sub_background = bgInitSub(2, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
     sub_pixels = (uint16_t *)bgGetGfxPtr(sub_background);
     graphicsSubClear(RGB15(0, 0, 0));
+    previous_frame_available = false;
 
     if (!nitroFSInit(NULL)) {
         return false;
@@ -348,6 +350,37 @@ void graphicsFrameEnd(void)
 {
     glEnd2D();
     glFlush(0);
+    previous_frame_available = true;
+}
+
+bool graphicsPreviousFrameAvailable(void)
+{
+    return previous_frame_available;
+}
+
+void graphicsTopDim(void)
+{
+    glPolyFmt(POLY_ALPHA(16) | POLY_CULL_NONE | POLY_ID(62));
+    glBoxFilled(0, 0, SCREEN_WIDTH - 1, SCREEN_HEIGHT - 1,
+                RGB15(0, 0, 0));
+    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(1));
+}
+
+void graphicsSubDim(void)
+{
+    int index;
+
+    if (sub_pixels == NULL) {
+        return;
+    }
+    for (index = 0; index < SCREEN_WIDTH * SCREEN_HEIGHT; ++index) {
+        uint16_t pixel = sub_pixels[index];
+        unsigned int red = (pixel & 31U) >> 1;
+        unsigned int green = ((pixel >> 5) & 31U) >> 1;
+        unsigned int blue = ((pixel >> 10) & 31U) >> 1;
+        sub_pixels[index] = (uint16_t)(red | (green << 5) | (blue << 10) |
+                                       BIT(15));
+    }
 }
 
 void graphicsTopFillGradient(uint16_t top_left, uint16_t bottom_left,

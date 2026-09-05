@@ -36,7 +36,7 @@ LEGACY_RUNTIME_ARTIFACTS = (
     ROOT / "nitrofs" / "fonts" / "jimidou_font.pal.bin",
 )
 BOOTSTRAP_METRIC = re.compile(r"\{ 0x([0-9A-F]+), ")
-LOADING_TEXT = "前往巷口...当前载入项目Entering the alley...Current item"
+LOADING_TEXT = "加载中...Loading..."
 
 
 class FontRuntimeArtifactTest(unittest.TestCase):

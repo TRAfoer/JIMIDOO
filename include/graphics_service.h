@@ -67,6 +67,9 @@ void graphicsFontCatalogReset(void);
 bool graphicsFontContains(uint32_t codepoint);
 void graphicsFrameBegin(void);
 void graphicsFrameEnd(void);
+bool graphicsPreviousFrameAvailable(void);
+void graphicsTopDim(void);
+void graphicsSubDim(void);
 void graphicsTopFillGradient(uint16_t top_left, uint16_t bottom_left,
                              uint16_t bottom_right, uint16_t top_right);
 void graphicsTopFillRect(int x, int y, int width, int height, uint16_t color);

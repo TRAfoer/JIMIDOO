@@ -30,7 +30,7 @@ static bool addCommon(FontPreloadRequest *request)
     return fontPreloadRequestAddText(
         request,
         " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-        "+-%./:<>?[]前往巷口当前载入项目");
+        "+-%./:<>?[]加载中");
 }
 
 static bool addNavigation(FontPreloadRequest *request)

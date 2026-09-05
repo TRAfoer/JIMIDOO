@@ -16,7 +16,7 @@ typedef struct JimiDooBootstrapGlyphMetric {
 
 #define JIMIDOO_BOOTSTRAP_FONT_WIDTH 256
 #define JIMIDOO_BOOTSTRAP_FONT_HEIGHT 256
-#define JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT 112
+#define JIMIDOO_BOOTSTRAP_FONT_GLYPH_COUNT 107
 #define JIMIDOO_BOOTSTRAP_FONT_PALETTE_COLOR UINT16_C(0x7FFF)
 #define JIMIDOO_BOOTSTRAP_MAGIC UINT32_C(0x3146424A)
 #define JIMIDOO_BOOTSTRAP_VERSION 1
@@ -120,23 +120,18 @@ static const JimiDooBootstrapGlyphMetric jimidou_bootstrap_font_glyphs[JIMIDOO_B
     { 0x7C, 208, 68, 12, 18, 12, 0, 2 },
     { 0x7D, 221, 68, 12, 18, 12, 0, 2 },
     { 0x7E, 234, 68, 12, 14, 12, 0, 4 },
-    { 0x5165, 0, 87, 24, 24, 24, 0, 0 },
-    { 0x524D, 25, 87, 24, 24, 24, 0, 0 },
-    { 0x53E3, 50, 87, 24, 20, 24, 0, 2 },
+    { 0x4E2D, 0, 87, 24, 24, 24, 0, 0 },
+    { 0x5165, 25, 87, 24, 24, 24, 0, 0 },
+    { 0x52A0, 50, 87, 24, 24, 24, 0, 0 },
     { 0x591A, 75, 87, 24, 24, 24, 0, 0 },
     { 0x5931, 100, 87, 24, 24, 24, 0, 0 },
     { 0x5B57, 125, 87, 24, 24, 24, 0, 0 },
-    { 0x5DF7, 150, 87, 24, 24, 24, 0, 0 },
-    { 0x5F53, 175, 87, 24, 24, 24, 0, 0 },
-    { 0x5F62, 200, 87, 24, 24, 24, 0, 0 },
-    { 0x5F80, 225, 87, 24, 24, 24, 0, 0 },
-    { 0x6587, 0, 112, 24, 24, 24, 0, 0 },
-    { 0x76EE, 25, 112, 24, 22, 24, 0, 2 },
-    { 0x8D25, 50, 112, 24, 24, 24, 0, 0 },
-    { 0x8F7D, 75, 112, 24, 24, 24, 0, 0 },
-    { 0x8FC7, 100, 112, 24, 24, 24, 0, 0 },
-    { 0x9879, 125, 112, 24, 22, 24, 0, 2 },
-    { 0xFFFD, 150, 112, 12, 14, 12, 0, 4 },
+    { 0x5F62, 150, 87, 24, 24, 24, 0, 0 },
+    { 0x6587, 175, 87, 24, 24, 24, 0, 0 },
+    { 0x8D25, 200, 87, 24, 24, 24, 0, 0 },
+    { 0x8F7D, 225, 87, 24, 24, 24, 0, 0 },
+    { 0x8FC7, 0, 112, 24, 24, 24, 0, 0 },
+    { 0xFFFD, 25, 112, 12, 14, 12, 0, 4 },
 };
 
 #endif

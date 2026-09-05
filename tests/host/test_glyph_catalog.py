@@ -42,7 +42,7 @@ BOOTSTRAP_METRIC = re.compile(
     r"(-?\d+), (-?\d+), (-?\d+) \},"
 )
 LOADING_BOOTSTRAP_TEXT = (
-    "前往巷口...当前载入项目Entering the alley...Current item"
+    "加载中...Loading..."
     "TitlePre-battleRewardsCat selectorCrisis selectorBattleDebug"
     "文字过多字形载入失败Too much textGlyph loading failed"
 )
@@ -210,7 +210,7 @@ class GlyphCatalogTest(unittest.TestCase):
             required = {ord(character) for character in LOADING_BOOTSTRAP_TEXT}
             required.add(0xFFFD)
             self.assertTrue(required <= metrics.keys())
-            for codepoint in {ord(character) for character in "前往巷口当前载入项目"} | {0xFFFD}:
+            for codepoint in {ord(character) for character in "加载中"} | {0xFFFD}:
                 x, y, width, height, *_ = metrics[codepoint]
                 self.assertGreater(width, 0)
                 self.assertGreater(height, 0)

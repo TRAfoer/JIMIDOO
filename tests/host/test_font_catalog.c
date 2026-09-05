@@ -53,6 +53,15 @@ static bool fail_catalog_reads;
 static uint32_t absent_during_upload;
 static int next_texture_id = 10;
 static uint16_t sub_test_pixels[256 * 256];
+static unsigned int poly_format_calls;
+static int first_poly_format;
+static int last_poly_format;
+static unsigned int filled_box_calls;
+static int filled_box_x1;
+static int filled_box_y1;
+static int filled_box_x2;
+static int filled_box_y2;
+static uint16_t filled_box_color;
 
 typedef struct ProgressTrace {
     unsigned int last_loaded;
@@ -585,6 +594,41 @@ static void assertBootstrapSubDrawIgnoresTheActiveMainCache(void)
     assert(!graphicsFontContains(UINT32_C(0x41)));
 }
 
+static void assertLoadingBackdropTracksAndDimsFrames(void)
+{
+    uint16_t source = (uint16_t)(RGB15(30, 20, 10) | BIT(15));
+    uint16_t expected = (uint16_t)(RGB15(15, 10, 5) | BIT(15));
+    unsigned int index;
+
+    writeBootstrapFixture();
+    upload_succeeds = true;
+    assert(graphicsInit());
+    assert(!graphicsPreviousFrameAvailable());
+
+    for (index = 0U; index < 256U * 192U; ++index) {
+        sub_test_pixels[index] = source;
+    }
+    graphicsSubDim();
+    for (index = 0U; index < 256U * 192U; ++index) {
+        assert(sub_test_pixels[index] == expected);
+    }
+
+    poly_format_calls = 0U;
+    filled_box_calls = 0U;
+    graphicsTopDim();
+    assert(poly_format_calls == 2U);
+    assert((first_poly_format & 31) == 16);
+    assert((last_poly_format & 31) == 31);
+    assert(filled_box_calls == 1U);
+    assert(filled_box_x1 == 0 && filled_box_y1 == 0);
+    assert(filled_box_x2 == 255 && filled_box_y2 == 191);
+    assert(filled_box_color == RGB15(0, 0, 0));
+
+    graphicsFrameBegin();
+    graphicsFrameEnd();
+    assert(graphicsPreviousFrameAvailable());
+}
+
 size_t fontCatalogTestFread(void *destination, size_t item_size,
                             size_t item_count, FILE *file)
 {
@@ -745,14 +789,22 @@ void glBoxFilledGradient(int x1, int y1, int x2, int y2,
 
 void glBoxFilled(int x1, int y1, int x2, int y2, uint16_t color)
 {
-    (void)x1;
-    (void)y1;
-    (void)x2;
-    (void)y2;
-    (void)color;
+    ++filled_box_calls;
+    filled_box_x1 = x1;
+    filled_box_y1 = y1;
+    filled_box_x2 = x2;
+    filled_box_y2 = y2;
+    filled_box_color = color;
 }
 
-void glPolyFmt(int format) { (void)format; }
+void glPolyFmt(int format)
+{
+    if (poly_format_calls == 0U) {
+        first_poly_format = format;
+    }
+    last_poly_format = format;
+    ++poly_format_calls;
+}
 void glColor(uint16_t color) { (void)color; }
 void glSprite(int x, int y, int flip, const glImage *image)
 {
@@ -780,6 +832,7 @@ int main(void)
     assertGraphicsInitUsesBootstrapInsteadOfLegacyAtlas();
     assertBootstrapHeaderPayloadAndExactEofAreValidated();
     assertBootstrapSubDrawIgnoresTheActiveMainCache();
+    assertLoadingBackdropTracksAndDimsFrames();
     assertValidLookupReadsOneBucketAndExpandsA5I3();
     assertOutOfRangeOffsetsAndMissingCodepointsAreDistinct();
     assertPreloadFailureStatusesAreDistinct();

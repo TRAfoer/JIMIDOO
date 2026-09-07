@@ -67,6 +67,9 @@ typedef struct ProgressTrace {
     unsigned int last_loaded;
     unsigned int maximum_loaded;
     unsigned int total;
+    unsigned int reported_loaded[2];
+    unsigned int reported_total[2];
+    unsigned int report_count;
     bool saw_complete;
 } ProgressTrace;
 
@@ -392,6 +395,11 @@ static void progress(unsigned int loaded, unsigned int total, void *context)
     if (progress_call_count == 0U) {
         first_progress_read_count = catalog_read_count;
     }
+    if (trace->report_count < 2U) {
+        trace->reported_loaded[trace->report_count] = loaded;
+        trace->reported_total[trace->report_count] = total;
+    }
+    ++trace->report_count;
     ++progress_call_count;
     trace->last_loaded = loaded;
     if (loaded > trace->maximum_loaded) {
@@ -448,8 +456,15 @@ static void assertPreloadReadsBeforeActivationAndContainsDoesNoIo(void)
     assert(fontPreloadRequestAddCodepoint(&request, UINT32_C(0x41)));
     assert(graphicsFontPreload(&request, progress, &trace) ==
            GRAPHICS_FONT_PRELOAD_OK);
-    assert(trace.last_loaded == fontPreloadRequestCount(&request) + 1U);
-    assert(progress_call_count == fontPreloadRequestCount(&request) + 1U);
+    assert(trace.report_count == fontPreloadRequestCount(&request) * 2U + 1U);
+    assert(trace.reported_loaded[0] == 1U);
+    assert(trace.reported_loaded[1] == 2U);
+    assert(trace.reported_total[0] ==
+           fontPreloadRequestCount(&request) * 2U + 1U);
+    assert(trace.reported_total[1] ==
+           fontPreloadRequestCount(&request) * 2U + 1U);
+    assert(trace.last_loaded == fontPreloadRequestCount(&request) * 2U + 1U);
+    assert(progress_call_count == fontPreloadRequestCount(&request) * 2U + 1U);
     assert(first_progress_read_count < upload_read_count);
     assert(upload_read_count == catalog_read_count);
     assert(graphicsFontContains(UINT32_C(0x41)));

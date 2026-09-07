@@ -195,7 +195,9 @@ static bool resolveCatalogRecord(uint32_t codepoint,
 }
 
 static bool stageFontPixels(const FontPreloadRequest *request,
-                            FontLoadProgressCallback callback, void *context)
+                            FontLoadProgressCallback callback, void *context,
+                            unsigned int completed_before,
+                            unsigned int total)
 {
     unsigned int index;
 
@@ -225,7 +227,7 @@ static bool stageFontPixels(const FontPreloadRequest *request,
                    &glyph_scratch[source], record.width);
         }
         if (callback != NULL) {
-            callback(index + 1U, request->count + 1U, context);
+            callback(completed_before + index + 1U, total, context);
         }
     }
     return true;
@@ -268,6 +270,7 @@ GraphicsFontPreloadStatus graphicsFontPreload(
     void *context)
 {
     unsigned int index;
+    unsigned int total;
 
     if (request == NULL) {
         return GRAPHICS_FONT_PRELOAD_INVALID_REQUEST;
@@ -275,6 +278,7 @@ GraphicsFontPreloadStatus graphicsFontPreload(
     if (request->count > FONT_PRELOAD_CAPACITY) {
         return GRAPHICS_FONT_PRELOAD_WORKING_SET_TOO_LARGE;
     }
+    total = request->count * 2U + 1U;
     if (!openFontCatalog()) {
         fontCatalogClose(&font_catalog);
         return GRAPHICS_FONT_PRELOAD_CATALOG_ERROR;
@@ -285,13 +289,16 @@ GraphicsFontPreloadStatus graphicsFontPreload(
             graphicsFontCatalogReset();
             return GRAPHICS_FONT_PRELOAD_CATALOG_ERROR;
         }
+        if (callback != NULL) {
+            callback(index + 1U, total, context);
+        }
     }
     if (!fontCacheLayout(&staged_font_cache, staged_font_records,
                          request->count, FONT_RUNTIME_TEXTURE_WIDTH,
                          FONT_RUNTIME_TEXTURE_HEIGHT)) {
         return GRAPHICS_FONT_PRELOAD_WORKING_SET_TOO_LARGE;
     }
-    if (!stageFontPixels(request, callback, context)) {
+    if (!stageFontPixels(request, callback, context, request->count, total)) {
         graphicsFontCatalogReset();
         return GRAPHICS_FONT_PRELOAD_CATALOG_ERROR;
     }
@@ -299,7 +306,7 @@ GraphicsFontPreloadStatus graphicsFontPreload(
         return GRAPHICS_FONT_PRELOAD_UPLOAD_ERROR;
     }
     if (callback != NULL) {
-        callback(request->count + 1U, request->count + 1U, context);
+        callback(total, total, context);
     }
     return GRAPHICS_FONT_PRELOAD_OK;
 }

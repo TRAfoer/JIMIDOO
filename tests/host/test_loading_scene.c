@@ -1,7 +1,10 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
+
+#include <nds.h>
 
 #include "graphics_service.h"
 #include "loading_scene.h"
@@ -10,6 +13,10 @@
 static unsigned int top_dim_calls;
 static unsigned int sub_dim_calls;
 static unsigned int sub_clears;
+static unsigned int sub_fill_calls;
+static unsigned int progress_fill_calls;
+static unsigned int last_progress_fill_width;
+static unsigned int service_calls;
 static unsigned int background_next_calls;
 static unsigned int background_load_calls;
 static unsigned int background_draw_calls;
@@ -21,6 +28,9 @@ static int top_heading_x;
 static int top_heading_y;
 static int sub_heading_x;
 static int sub_heading_y;
+static unsigned int last_visible_percent;
+static bool saw_zero_percent;
+static bool progress_fill_never_decreased;
 static bool top_text_capacity_failure;
 static bool top_glyph_load_failure;
 static bool sub_text_capacity_failure;
@@ -75,10 +85,15 @@ void graphicsSubClear(uint16_t color)
 }
 void graphicsSubFillRect(int x, int y, int width, int height, uint16_t color)
 {
-    (void)color;
     assert(x >= 0 && y >= 0 && width > 0 && height > 0);
     assert(x + width <= 256 && y + height <= 192);
-    assert(!"Loading must not draw cards, decorations, or a progress bar");
+    ++sub_fill_calls;
+    if (color == RGB15(31, 16, 0)) {
+        assert((unsigned int)width >= last_progress_fill_width);
+        last_progress_fill_width = (unsigned int)width;
+        progress_fill_never_decreased = true;
+        ++progress_fill_calls;
+    }
 }
 void graphicsTextDrawTop(int x, int y, unsigned int scale, uint16_t color,
                          const char *text)
@@ -110,6 +125,8 @@ void graphicsTextDrawSub(int x, int y, unsigned int scale, uint16_t color,
 void graphicsBootstrapTextDrawSub(int x, int y, unsigned int scale,
                                   uint16_t color, const char *text)
 {
+    char *end;
+    unsigned long parsed_percent;
     (void)x;
     (void)y;
     (void)scale;
@@ -124,6 +141,13 @@ void graphicsBootstrapTextDrawSub(int x, int y, unsigned int scale,
     }
     if (strcmp(text, textGet(TEXT_LOADING_ERROR_GLYPH_LOAD)) == 0) {
         sub_glyph_load_failure = true;
+    }
+    parsed_percent = strtoul(text, &end, 10);
+    if (end != text && strcmp(end, "%") == 0) {
+        assert(parsed_percent <= 100UL);
+        assert(parsed_percent >= last_visible_percent);
+        last_visible_percent = (unsigned int)parsed_percent;
+        if (parsed_percent == 0UL) saw_zero_percent = true;
     }
 }
 
@@ -173,11 +197,21 @@ static void waitForVBlank(void *context)
     ++vblank_calls;
 }
 
+static void serviceLoading(void *context)
+{
+    (void)context;
+    ++service_calls;
+}
+
 static void resetObservations(void)
 {
     top_dim_calls = 0u;
     sub_dim_calls = 0u;
     sub_clears = 0u;
+    sub_fill_calls = 0u;
+    progress_fill_calls = 0u;
+    last_progress_fill_width = 0u;
+    service_calls = 0u;
     background_next_calls = 0u;
     background_load_calls = 0u;
     background_draw_calls = 0u;
@@ -189,6 +223,9 @@ static void resetObservations(void)
     top_heading_y = -1;
     sub_heading_x = -1;
     sub_heading_y = -1;
+    last_visible_percent = 0u;
+    saw_zero_percent = false;
+    progress_fill_never_decreased = true;
     top_text_capacity_failure = false;
     top_glyph_load_failure = false;
     sub_text_capacity_failure = false;
@@ -208,7 +245,8 @@ static void assertPreloadFailureRemainsVisible(
     previous_frame_available = true;
     request.count = 10u;
     injected_preload_status = preload_status;
-    loadingSceneBegin(language, "Glyph cache", waitForVBlank, NULL);
+    loadingSceneBegin(language, "Glyph cache", waitForVBlank,
+                      serviceLoading, NULL);
     assert(loadingScenePreloadFont(&request) == preload_status);
     assert(injected_preload_calls == 1u);
     clears_after_failure = sub_clears;
@@ -232,23 +270,36 @@ static void assertPreloadFailureRemainsVisible(
 
 static void assertLoadingPresentation(Language language, bool has_previous)
 {
+    unsigned int services_before_report;
     unsigned int vblanks_before_report;
 
     resetObservations();
     previous_frame_available = has_previous;
-    loadingSceneBegin(language, "Glyph cache", waitForVBlank, NULL);
+    loadingSceneBegin(language, "Glyph cache", waitForVBlank,
+                      serviceLoading, NULL);
     vblanks_before_report = vblank_calls;
-    loadingSceneReport(1u, 10u, NULL);
-    loadingSceneReport(6u, 10u, NULL);
-    loadingSceneReport(4u, 10u, NULL);
-    loadingSceneReport(10u, 10u, NULL);
-    assert(vblank_calls == vblanks_before_report);
+    services_before_report = service_calls;
+    loadingSceneReport(0u, 0u, NULL);
+    loadingSceneReport(1u, 41u, NULL);
+    loadingSceneReport(2u, 41u, NULL);
+    loadingSceneReport(3u, 41u, NULL);
+    loadingSceneReport(2u, 41u, NULL);
+    loadingSceneReport(21u, 41u, NULL);
+    loadingSceneReport(41u, 41u, NULL);
+    loadingSceneReport(45u, 41u, NULL);
+    assert(service_calls == services_before_report + 8u);
+    assert(vblank_calls == vblanks_before_report + 3u);
+    assert(last_visible_percent == 100u);
+    assert(saw_zero_percent);
+    assert(progress_fill_never_decreased);
+    assert(progress_fill_calls == 3u);
+    assert(sub_fill_calls > progress_fill_calls);
     loadingSceneFinish();
 
     assert(top_heading_draws == 1u);
     assert(sub_heading_draws == 1u);
     assert(top_heading_x == 104 && top_heading_y == 84);
-    assert(sub_heading_x == 104 && sub_heading_y == 84);
+    assert(sub_heading_x == 104 && sub_heading_y == 70);
     assert(top_dim_calls == 1u);
     assert(sub_dim_calls == (has_previous ? 1u : 0u));
     assert(sub_clears == (has_previous ? 0u : 1u));

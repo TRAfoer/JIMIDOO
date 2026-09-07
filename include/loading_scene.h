@@ -5,6 +5,7 @@
 #include "localization.h"
 
 typedef void (*LoadingSceneVBlankWaiter)(void *context);
+typedef void (*LoadingSceneService)(void *context);
 
 typedef enum LoadingSceneFailure {
     LOADING_SCENE_FAILURE_TEXT_CAPACITY,
@@ -13,7 +14,7 @@ typedef enum LoadingSceneFailure {
 
 void loadingSceneBegin(Language language, const char *item,
                        LoadingSceneVBlankWaiter wait_for_vblank,
-                       void *wait_context);
+                       LoadingSceneService service, void *context);
 void loadingSceneReport(unsigned int loaded, unsigned int total,
                         void *context);
 GraphicsFontPreloadStatus loadingScenePreloadFont(

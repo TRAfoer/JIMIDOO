@@ -2,18 +2,29 @@
 
 #include <stdbool.h>
 #include <nds.h>
+#include <stdio.h>
 
 #include "graphics_service.h"
 
 enum {
     LOADING_MINIMUM_VBLANKS = 12,
     LOADING_TEXT_Y = 84,
-    LOADING_ERROR_Y = 116
+    LOADING_SUB_TEXT_Y = 70,
+    LOADING_PERCENT_Y = 96,
+    LOADING_BAR_X = 40,
+    LOADING_BAR_Y = 118,
+    LOADING_BAR_WIDTH = 176,
+    LOADING_BAR_HEIGHT = 8,
+    LOADING_TOP_ERROR_Y = 116,
+    LOADING_SUB_ERROR_Y = 142
 };
 
 static LoadingSceneVBlankWaiter loading_waiter;
-static void *loading_wait_context;
+static LoadingSceneService loading_service;
+static void *loading_context;
 static unsigned int loading_vblanks;
+static unsigned int loading_highest_percent;
+static unsigned int loading_drawn_bucket;
 static bool loading_active;
 static bool loading_failed;
 static bool loading_background_loaded;
@@ -42,8 +53,43 @@ static void drawLoadingTextSub(void)
     int x = centeredTextX(heading);
     uint16_t color = RGB15(31, 31, 31);
 
-    graphicsBootstrapTextDrawSub(x, LOADING_TEXT_Y, FONT_SCALE_ONE, color,
+    graphicsBootstrapTextDrawSub(x, LOADING_SUB_TEXT_Y, FONT_SCALE_ONE, color,
                                  heading);
+}
+
+static void drawProgressSub(unsigned int percent)
+{
+    char text[5];
+    int x;
+    int inner_width = LOADING_BAR_WIDTH - 2;
+    int fill_width = (int)(((uint64_t)inner_width * percent) / 100U);
+
+    (void)snprintf(text, sizeof(text), "%u%%", percent);
+    graphicsSubFillRect(88, LOADING_PERCENT_Y - 2, 80, 18,
+                        RGB15(2, 2, 2));
+    x = centeredTextX(text);
+    graphicsBootstrapTextDrawSub(x, LOADING_PERCENT_Y, FONT_SCALE_ONE,
+                                 RGB15(31, 31, 31), text);
+    graphicsSubFillRect(LOADING_BAR_X, LOADING_BAR_Y, LOADING_BAR_WIDTH,
+                        LOADING_BAR_HEIGHT, RGB15(31, 31, 31));
+    graphicsSubFillRect(LOADING_BAR_X + 1, LOADING_BAR_Y + 1, inner_width,
+                        LOADING_BAR_HEIGHT - 2, RGB15(2, 2, 2));
+    if (fill_width > 0) {
+        graphicsSubFillRect(LOADING_BAR_X + 1, LOADING_BAR_Y + 1, fill_width,
+                            LOADING_BAR_HEIGHT - 2, RGB15(31, 16, 0));
+    }
+}
+
+static void serviceLoading(void)
+{
+    if (loading_service != NULL) loading_service(loading_context);
+}
+
+static void waitLoadingFrame(void)
+{
+    if (loading_waiter != NULL) loading_waiter(loading_context);
+    serviceLoading();
+    ++loading_vblanks;
 }
 
 static void drawInitialFrame(void)
@@ -69,21 +115,22 @@ static void drawInitialFrame(void)
         graphicsSubClear(RGB15(0, 0, 0));
     }
     drawLoadingTextSub();
-    if (loading_waiter != NULL) {
-        loading_waiter(loading_wait_context);
-    }
-    ++loading_vblanks;
+    drawProgressSub(0U);
+    waitLoadingFrame();
 }
 
 void loadingSceneBegin(Language language, const char *item,
                        LoadingSceneVBlankWaiter wait_for_vblank,
-                       void *wait_context)
+                       LoadingSceneService service, void *context)
 {
     textSetLanguage(language);
     (void)item;
     loading_waiter = wait_for_vblank;
-    loading_wait_context = wait_context;
+    loading_service = service;
+    loading_context = context;
     loading_vblanks = 0u;
+    loading_highest_percent = 0u;
+    loading_drawn_bucket = 0u;
     loading_active = true;
     loading_failed = false;
     loading_background_loaded = false;
@@ -93,9 +140,23 @@ void loadingSceneBegin(Language language, const char *item,
 void loadingSceneReport(unsigned int loaded, unsigned int total,
                         void *context)
 {
-    (void)loaded;
-    (void)total;
+    unsigned int percent;
+    unsigned int bucket;
+
     (void)context;
+    if (!loading_active) return;
+    serviceLoading();
+    if (loading_failed) return;
+    percent = total == 0U ? 0U : loaded >= total ? 100U :
+        (unsigned int)(((uint64_t)loaded * 100U) / total);
+    if (percent < loading_highest_percent) percent = loading_highest_percent;
+    loading_highest_percent = percent;
+    bucket = percent == 100U ? 100U : (percent / 5U) * 5U;
+    if (bucket <= loading_drawn_bucket) return;
+    loading_drawn_bucket = bucket;
+    drawProgressSub(percent);
+    if (loading_waiter != NULL) loading_waiter(loading_context);
+    ++loading_vblanks;
 }
 
 GraphicsFontPreloadStatus loadingScenePreloadFont(
@@ -131,15 +192,12 @@ void loadingSceneFail(LoadingSceneFailure failure)
         textGet(TEXT_LOADING_ERROR_GLYPH_LOAD);
     x = centeredTextX(failure_text);
     graphicsFrameBegin();
-    graphicsTextDrawTop(x, LOADING_ERROR_Y, FONT_SCALE_ONE, color,
+    graphicsTextDrawTop(x, LOADING_TOP_ERROR_Y, FONT_SCALE_ONE, color,
                         failure_text);
     graphicsFrameEnd();
-    graphicsBootstrapTextDrawSub(x, LOADING_ERROR_Y, FONT_SCALE_ONE, color,
+    graphicsBootstrapTextDrawSub(x, LOADING_SUB_ERROR_Y, FONT_SCALE_ONE, color,
                                  failure_text);
-    if (loading_waiter != NULL) {
-        loading_waiter(loading_wait_context);
-    }
-    ++loading_vblanks;
+    waitLoadingFrame();
 }
 
 void loadingSceneFinish(void)
@@ -148,10 +206,7 @@ void loadingSceneFinish(void)
         return;
     }
     while (loading_vblanks < LOADING_MINIMUM_VBLANKS) {
-        if (loading_waiter != NULL) {
-            loading_waiter(loading_wait_context);
-        }
-        ++loading_vblanks;
+        waitLoadingFrame();
     }
     if (loading_background_loaded) {
         battleBackgroundReset();

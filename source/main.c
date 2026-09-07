@@ -34,6 +34,11 @@ static void waitForLoadingVBlank(void *context)
 {
     (void)context;
     swiWaitForVBlank();
+}
+
+static void serviceLoading(void *context)
+{
+    (void)context;
     if (transition_audio_available) audioUpdate();
 }
 
@@ -58,7 +63,8 @@ static bool transitionToScene(SceneId scene, const char *item,
     GraphicsFontPreloadStatus status;
     Language language = titleSceneLanguage();
 
-    loadingSceneBegin(language, item, waitForLoadingVBlank, NULL);
+    loadingSceneBegin(language, item, waitForLoadingVBlank,
+                      serviceLoading, NULL);
     if (!sceneFontManifestBuild(scene, language, context, &request)) {
         loadingSceneFail(LOADING_SCENE_FAILURE_TEXT_CAPACITY);
         runSafeLoop(transition_audio_available);

@@ -108,17 +108,19 @@ static bool runRewardChoices(GameSaveData *save,
                              BattleRng *reward_rng, bool *save_warning)
 {
     BuffRewardState reward;
+    SceneFontContext font_context;
+
     buffRewardInit(&reward, reward_count, battleRngNext(reward_rng));
+    if (reward.remaining == 0u) return true;
+    font_context = makeSceneFontContext(player_cat, CAT_ORANGE,
+                                       *save_warning, false);
+    if (!transitionToScene(SCENE_REWARD, "Rewards", &font_context)) {
+        return false;
+    }
     while (reward.remaining > 0u) {
         BuffId selected;
         size_t index;
-        SceneFontContext font_context;
         if (!buffRewardGenerate(&reward, &save->progression, player_cat)) {
-            return false;
-        }
-        font_context = makeSceneFontContext(player_cat, CAT_ORANGE,
-                                           *save_warning, false);
-        if (!transitionToScene(SCENE_REWARD, "Rewards", &font_context)) {
             return false;
         }
         if (buffSelectSceneRun(&reward, *save_warning, &selected) !=

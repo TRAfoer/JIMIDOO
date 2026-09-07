@@ -56,6 +56,7 @@ static uint16_t sub_test_pixels[256 * 256];
 static unsigned int poly_format_calls;
 static int first_poly_format;
 static int last_poly_format;
+static int last_flush_mode;
 static unsigned int filled_box_calls;
 static int filled_box_x1;
 static int filled_box_y1;
@@ -786,7 +787,7 @@ void *bgGetGfxPtr(int background)
 
 void glBegin2D(void) { }
 void glEnd2D(void) { }
-void glFlush(int mode) { (void)mode; }
+void glFlush(int mode) { last_flush_mode = mode; }
 
 void glBoxFilledGradient(int x1, int y1, int x2, int y2,
                          uint16_t top_left, uint16_t bottom_left,
@@ -840,8 +841,74 @@ void glSpriteScaleXY(int x, int y, int scale_x, int scale_y, int flip,
     (void)image;
 }
 
+static void assertAnimationOpacityRendersAndRestoresState(void)
+{
+    unsigned int calls;
+    writeBootstrapFixture();
+    upload_succeeds = true;
+    assert(graphicsInit());
+    graphicsSubClear(RGB15(0, 0, 31));
+    graphicsSubFillRectAlpha(-1, -1, 2, 2, RGB15(31, 0, 0), 16);
+    assert(sub_test_pixels[0] == (RGB15(16, 0, 15) | BIT(15)));
+    assert(sub_test_pixels[1] == (RGB15(0, 0, 31) | BIT(15)));
+    graphicsSubFillRectAlpha(0, 0, 1, 1, 0, 0);
+    assert(sub_test_pixels[0] == (RGB15(16, 0, 15) | BIT(15)));
+    graphicsSubFillRectAlpha(0, 0, 1, 1, RGB15(1, 2, 3), 255);
+    assert(sub_test_pixels[0] == (RGB15(1, 2, 3) | BIT(15)));
+    graphicsFrameBegin();
+    poly_format_calls = 0;
+    calls = filled_box_calls;
+    graphicsTopFillRectAlpha(0, 0, 10, 10, 0, 0);
+    assert(filled_box_calls == calls && poly_format_calls == 0);
+    graphicsTopFillRectAlpha(0, 0, 10, 10, 0, 16);
+    assert(filled_box_calls == calls + 1);
+    assert((first_poly_format & 31) == 16 && (last_poly_format & 31) == 31);
+    graphicsFrameEnd();
+    assert(last_flush_mode == GL_TRANS_MANUALSORT);
+    /* Opaque decoration must not exhaust the translucent polygon ID pool. */
+    graphicsFrameBegin();
+    graphicsTopFillRectAlpha(0, 0, 10, 10, 0, 16);
+    for (unsigned int i = 0; i < 100; ++i)
+        graphicsTopFillRect(30, 30, 10, 10, 0);
+    poly_format_calls = 0;
+    graphicsTopFillRectAlpha(0, 0, 10, 10, 0, 16);
+    assert(((first_poly_format >> 8) & 63) == 3);
+    assert(graphicsTopAlphaDrawsRemaining() == 58);
+    for (unsigned int i = 0; i < 58; ++i)
+        graphicsTopFillRectAlpha(0, 0, 10, 10, 0, 16);
+    calls = filled_box_calls;
+    assert(graphicsTopAlphaDrawsRemaining() == 0);
+    graphicsTopFillRectAlpha(0, 0, 10, 10, 0, 16);
+    assert(filled_box_calls == calls); /* Never reuse an active translucent ID. */
+    graphicsTopFillRect(0, 0, 10, 10, 0);
+    assert(filled_box_calls == calls + 1);
+    graphicsFrameBegin();
+    assert(graphicsTopAlphaDrawsRemaining() == 60);
+    poly_format_calls = 0;
+    graphicsTextDrawTopAlpha(0, 0, FONT_SCALE_ONE, 0, "A", 16);
+    assert((first_poly_format & 31) == 16 && (last_poly_format & 31) == 31);
+    assert(graphicsTopAlphaDrawsRemaining() == 59);
+    graphicsTextDrawTop(0, 0, FONT_SCALE_ONE, 0, "A");
+    assert(graphicsTopAlphaDrawsRemaining() == 59);
+    graphicsTextDrawTopAlpha(0, 0, FONT_SCALE_ONE, 0, "A", 31);
+    assert(graphicsTopAlphaDrawsRemaining() == 58);
+    graphicsSubClear(0);
+    graphicsTextDrawSubAlpha(0, 0, FONT_SCALE_ONE, RGB15(31, 31, 31), "A", 0);
+    for (unsigned int i = 0; i < 256 * 192; ++i) assert(sub_test_pixels[i] == BIT(15));
+    graphicsTextDrawSubAlpha(0, 0, FONT_SCALE_ONE, RGB15(31, 31, 31), "A", 16);
+    {
+        bool visible = false;
+        for (unsigned int i = 0; i < 256 * 192; ++i) {
+            assert((sub_test_pixels[i] & 31) <= 16);
+            if ((sub_test_pixels[i] & 31) != 0) visible = true;
+        }
+        assert(visible);
+    }
+}
+
 int main(void)
 {
+    assertAnimationOpacityRendersAndRestoresState();
     assertInvalidHeadersAndTruncatedDirectoryAreRejected();
     assertDataCorruptionExactEofAndIndexPairingAreRejected();
     assertGraphicsInitUsesBootstrapInsteadOfLegacyAtlas();

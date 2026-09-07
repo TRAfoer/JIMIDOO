@@ -1,4 +1,5 @@
 #include "graphics_service.h"
+#include "graphics_opacity.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -351,12 +352,14 @@ bool graphicsInit(void)
 void graphicsFrameBegin(void)
 {
     glBegin2D();
+    graphicsOpacityFrameBegin();
 }
 
 void graphicsFrameEnd(void)
 {
     glEnd2D();
-    glFlush(0);
+    /* Preserve submission order for overlapping translucent UI elements. */
+    glFlush(GL_TRANS_MANUALSORT);
     previous_frame_available = true;
 }
 
@@ -399,9 +402,22 @@ void graphicsTopFillGradient(uint16_t top_left, uint16_t bottom_left,
 
 void graphicsTopFillRect(int x, int y, int width, int height, uint16_t color)
 {
-    if (width > 0 && height > 0) {
-        glBoxFilled(x, y, x + width - 1, y + height - 1, color);
-    }
+    graphicsTopFillRectAlpha(x, y, width, height, color, 31);
+}
+
+void graphicsTopFillRectAlpha(int x, int y, int width, int height,
+                              uint16_t color, unsigned int opacity)
+{
+    if (width <= 0 || height <= 0 || opacity == 0) return;
+    /* Clip before coordinate addition, including extreme caller inputs. */
+    if (x >= SCREEN_WIDTH || y >= SCREEN_HEIGHT) return;
+    if (x < 0) { if (x <= -width) return; width += x; x = 0; }
+    if (y < 0) { if (y <= -height) return; height += y; y = 0; }
+    if (width > SCREEN_WIDTH - x) width = SCREEN_WIDTH - x;
+    if (height > SCREEN_HEIGHT - y) height = SCREEN_HEIGHT - y;
+    if (!graphicsOpacityBegin(opacity, false)) return;
+    glBoxFilled(x, y, x + width - 1, y + height - 1, color);
+    graphicsOpacityEnd();
 }
 
 void graphicsSubClear(uint16_t color)
@@ -415,32 +431,45 @@ void graphicsSubClear(uint16_t color)
     }
 }
 
+static uint16_t alphaBlend(uint16_t destination, uint16_t source,
+                           unsigned int alpha);
+
 void graphicsSubFillRect(int x, int y, int width, int height, uint16_t color)
 {
-    if (sub_pixels == NULL || width <= 0 || height <= 0) {
-        return;
-    }
+    graphicsSubFillRectAlpha(x, y, width, height, color, 31);
+}
 
-    int left = x < 0 ? 0 : x;
-    int top = y < 0 ? 0 : y;
-    int right = x + width > SCREEN_WIDTH ? SCREEN_WIDTH : x + width;
-    int bottom = y + height > SCREEN_HEIGHT ? SCREEN_HEIGHT : y + height;
-    uint16_t opaque = color | BIT(15);
-    for (int row = top; row < bottom; ++row) {
-        for (int column = left; column < right; ++column) {
-            sub_pixels[row * SCREEN_WIDTH + column] = opaque;
+void graphicsSubFillRectAlpha(int x, int y, int width, int height,
+                              uint16_t color, unsigned int opacity)
+{
+    if (sub_pixels == NULL || width <= 0 || height <= 0 || opacity == 0) return;
+    if (x >= SCREEN_WIDTH || y >= SCREEN_HEIGHT) return;
+    if (x < 0) { if (x <= -width) return; width += x; x = 0; }
+    if (y < 0) { if (y <= -height) return; height += y; y = 0; }
+    if (width > SCREEN_WIDTH - x) width = SCREEN_WIDTH - x;
+    if (height > SCREEN_HEIGHT - y) height = SCREEN_HEIGHT - y;
+    if (opacity > 31U) opacity = 31U;
+    for (int row = y; row < y + height; ++row) {
+        for (int column = x; column < x + width; ++column) {
+            uint16_t *pixel = &sub_pixels[row * SCREEN_WIDTH + column];
+            *pixel = opacity == 31U ? (color | BIT(15)) : alphaBlend(*pixel, color, opacity);
         }
     }
 }
 
-void graphicsTextDrawTop(int x, int y, unsigned int scale, uint16_t color,
-                         const char *text)
+static void drawTextTop(int x, int y, unsigned int scale, uint16_t color,
+                         const char *text, unsigned int opacity, bool allocate_id)
 {
-    if (font_texture_id < 0 || text == NULL || scale == 0) {
+    if (font_texture_id < 0 || text == NULL || scale == 0 || opacity == 0) {
         return;
     }
 
-    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(1));
+    if (allocate_id) {
+        if (!graphicsOpacityBegin(opacity, true)) return;
+    } else {
+        /* Preserve the legacy text path without imposing the animation budget. */
+        glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(1));
+    }
     glColor(color);
 
     int cursor = x;
@@ -465,6 +494,19 @@ void graphicsTextDrawTop(int x, int y, unsigned int scale, uint16_t color,
         }
         cursor += fontScaleMetric(glyph->advance_x, scale);
     }
+    graphicsOpacityEnd();
+}
+
+void graphicsTextDrawTop(int x, int y, unsigned int scale, uint16_t color,
+                         const char *text)
+{
+    drawTextTop(x, y, scale, color, text, 31, false);
+}
+
+void graphicsTextDrawTopAlpha(int x, int y, unsigned int scale, uint16_t color,
+                              const char *text, unsigned int opacity)
+{
+    drawTextTop(x, y, scale, color, text, opacity, true);
 }
 
 static uint16_t alphaBlend(uint16_t destination, uint16_t source,
@@ -481,7 +523,7 @@ static uint16_t alphaBlend(uint16_t destination, uint16_t source,
 }
 
 static void drawGlyphSub(int x, int y, unsigned int scale, uint16_t color,
-                         const JimiDooGlyphMetric *glyph)
+                         const JimiDooGlyphMetric *glyph, unsigned int opacity)
 {
     int width = fontScaleMetric(glyph->width, scale);
     int height = fontScaleMetric(glyph->height, scale);
@@ -503,6 +545,7 @@ static void drawGlyphSub(int x, int y, unsigned int scale, uint16_t color,
             int source_x = glyph->x + destination_x * glyph->width / width;
             unsigned int alpha =
                 font_texture_pixels[source_y * font_texture_width + source_x] >> 3;
+            if (opacity != 31U) alpha = (alpha * opacity + 15U) / 31U;
             if (alpha != 0) {
                 uint16_t *pixel = &sub_pixels[screen_y * SCREEN_WIDTH + screen_x];
                 *pixel = alphaBlend(*pixel, color, alpha);
@@ -514,10 +557,17 @@ static void drawGlyphSub(int x, int y, unsigned int scale, uint16_t color,
 void graphicsTextDrawSub(int x, int y, unsigned int scale, uint16_t color,
                          const char *text)
 {
-    if (sub_pixels == NULL || font_texture_id < 0 || text == NULL || scale == 0) {
+    graphicsTextDrawSubAlpha(x, y, scale, color, text, 31);
+}
+
+void graphicsTextDrawSubAlpha(int x, int y, unsigned int scale, uint16_t color,
+                         const char *text, unsigned int opacity)
+{
+    if (sub_pixels == NULL || font_texture_id < 0 || text == NULL || scale == 0 || opacity == 0) {
         return;
     }
 
+    if (opacity > 31U) opacity = 31U;
     int cursor = x;
     uint32_t codepoint;
     while (fontUtf8Next(&text, &codepoint)) {
@@ -527,7 +577,7 @@ void graphicsTextDrawSub(int x, int y, unsigned int scale, uint16_t color,
         }
         drawGlyphSub(cursor + fontScaleMetric(glyph->bearing_x, scale),
                      y + fontScaleMetric(glyph->bearing_y, scale),
-                     scale, color, glyph);
+                     scale, color, glyph, opacity);
         cursor += fontScaleMetric(glyph->advance_x, scale);
     }
 }

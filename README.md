@@ -70,3 +70,8 @@ Unless otherwise stated, the original source code in this project is licensed
 under the GNU General Public License v3.0 only (`GPL-3.0-only`). Game artwork,
 audio, fonts, and other third-party materials are not covered by that license;
 see `ASSET_LICENSES.md` and `THIRD_PARTY_NOTICES.md` for details.
+
+## 通用 UI 动画 / UI animation
+
+文字、矩形和贴图的整数二次缓动组件支持位移、缩放及淡入淡出。
+接口与场景接入示例见 [通用 UI 动画文档](docs/ui-animation.md)。

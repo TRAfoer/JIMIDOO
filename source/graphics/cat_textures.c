@@ -1,4 +1,5 @@
 #include "graphics_service.h"
+#include "graphics_opacity.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -244,11 +245,17 @@ void catTextureDraw(CatId cat, CatAction action, int x, int y,
 void catTextureDrawScaled(CatId cat, CatAction action, int x, int y,
                           bool horizontal_flip, unsigned int scale)
 {
+    catTextureDrawScaledAlpha(cat, action, x, y, horizontal_flip, scale, 31);
+}
+
+void catTextureDrawScaledAlpha(CatId cat, CatAction action, int x, int y,
+                          bool horizontal_flip, unsigned int scale, unsigned int opacity)
+{
     int index = catTextureIndex(cat, action);
     int draw_x = x;
     int scale_x = (int)(scale << 4);
 
-    if (index == CAT_TEXTURE_COUNT || !cat_loaded[index] || scale == 0u) {
+    if (index == CAT_TEXTURE_COUNT || !cat_loaded[index] || scale == 0u || opacity == 0u) {
         return;
     }
 
@@ -257,7 +264,7 @@ void catTextureDrawScaled(CatId cat, CatAction action, int x, int y,
         touchCatSlot(slot);
     }
 
-    glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
+    if (!graphicsOpacityBegin(opacity, false)) return;
     glColor(RGB15(31, 31, 31));
     if (horizontal_flip) {
         draw_x += (int)((uint64_t)CAT_TEXTURE_WIDTH * scale / CAT_SCALE_ONE);
@@ -265,4 +272,5 @@ void catTextureDrawScaled(CatId cat, CatAction action, int x, int y,
     }
     glSpriteScaleXY(draw_x, y, scale_x, (int)(scale << 4), GL_FLIP_NONE,
                     &cat_images[index]);
+    graphicsOpacityEnd();
 }

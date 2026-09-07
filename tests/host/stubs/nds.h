@@ -16,6 +16,7 @@
 #define RGB15(red, green, blue) \
     ((uint16_t)((red) | ((green) << 5) | ((blue) << 10)))
 #define BIT(value) (1U << (value))
+#define GL_TRANS_MANUALSORT 1
 #define POWER_ALL_2D 1
 #define POWER_3D_CORE 2
 #define POWER_MATRIX 4

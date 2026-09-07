@@ -13,7 +13,7 @@ endif
 
 MSVC_SETUP = $(if $(filter __PATH__,$(VCVARS)),,call "$(VCVARS)" >nul && )
 
-TESTS := test_config.exe test_fighter_config.exe test_progression.exe test_progression_flow.exe test_progression_layout.exe test_buff_reward.exe test_save_codec.exe test_save_service.exe test_buff_select_scene.exe test_buff_select_scene_draw.exe test_choice_selector.exe test_choice_selector_view.exe test_cat_selection.exe test_cat_select_scene.exe test_cat_select_scene_draw.exe test_prebattle_scene.exe test_prebattle_scene_draw.exe test_loading_scene.exe test_scene_font_manifest.exe test_localization.exe test_audio_service.exe test_music_stream.exe test_texture_ids.exe test_texture_cache.exe test_battle_background.exe test_font_layout.exe test_font_cache.exe test_font_catalog.exe test_scene_init.exe test_title_scene_draw.exe test_debug_scene.exe test_debug_scene_draw.exe test_battle.exe test_ai.exe test_ai_policy.exe test_ai_brain.exe test_touch_layout.exe test_battle_scene_policy.exe test_battle_animation.exe
+TESTS := test_ui_animation_draw.exe test_ui_animation.exe test_config.exe test_fighter_config.exe test_progression.exe test_progression_flow.exe test_progression_layout.exe test_buff_reward.exe test_save_codec.exe test_save_service.exe test_buff_select_scene.exe test_buff_select_scene_draw.exe test_choice_selector.exe test_choice_selector_view.exe test_cat_selection.exe test_cat_select_scene.exe test_cat_select_scene_draw.exe test_prebattle_scene.exe test_prebattle_scene_draw.exe test_loading_scene.exe test_scene_font_manifest.exe test_localization.exe test_audio_service.exe test_music_stream.exe test_texture_ids.exe test_texture_cache.exe test_battle_background.exe test_font_layout.exe test_font_cache.exe test_font_catalog.exe test_scene_init.exe test_title_scene_draw.exe test_debug_scene.exe test_debug_scene_draw.exe test_battle.exe test_ai.exe test_ai_policy.exe test_ai_brain.exe test_touch_layout.exe test_battle_scene_policy.exe test_battle_animation.exe
 empty :=
 space := $(empty) $(empty)
 comma := ,
@@ -24,6 +24,8 @@ TESTS_PS := $(subst $(space),$(comma),$(strip $(TESTS)))
 all: host-test
 
 host-test: $(TESTS)
+	./test_ui_animation_draw.exe
+	./test_ui_animation.exe
 	./test_config.exe
 	./test_fighter_config.exe
 	./test_progression.exe
@@ -155,8 +157,8 @@ test_music_stream.exe: test_music_stream.c ../../include/audio_service.h ../../s
 test_texture_ids.exe: test_texture_ids.c ../../include/graphics_service.h ../../include/font_layout.h ../../include/generated/jimidou_glyph_format.h ../../include/game_config.h
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /I../../include $< /Fe:$@'
 
-test_texture_cache.exe: test_texture_cache.c ../../include/graphics_service.h ../../source/graphics/cat_textures.c stubs/gl2d.h
-	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Dfopen=testFopen /Istubs /I../../include test_texture_cache.c ../../source/graphics/cat_textures.c /Fe:$@'
+test_texture_cache.exe: test_texture_cache.c ../../include/graphics_opacity.h ../../include/graphics_service.h ../../source/graphics/cat_textures.c ../../source/graphics/graphics_opacity.c stubs/gl2d.h
+	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Dfopen=testFopen /Istubs /I../../include test_texture_cache.c ../../source/graphics/cat_textures.c ../../source/graphics/graphics_opacity.c /Fe:$@'
 
 test_battle_background.exe: test_battle_background.c ../../source/graphics/battle_background.c stubs/gl2d.h
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Dfopen=testFopen /Istubs /I../../include test_battle_background.c ../../source/graphics/battle_background.c /Fe:$@'
@@ -167,8 +169,8 @@ test_font_layout.exe: test_font_layout.c ../../include/font_layout.h ../../inclu
 test_font_cache.exe: test_font_cache.c ../../include/font_cache.h ../../include/font_layout.h ../../include/generated/jimidou_glyph_format.h ../../source/graphics/font_cache.c ../../source/graphics/font_layout.c
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /utf-8 /W4 /WX /I../../include test_font_cache.c ../../source/graphics/font_cache.c ../../source/graphics/font_layout.c /Fe:$@'
 
-test_font_catalog.exe: test_font_catalog.c ../../include/font_catalog.h ../../include/font_cache.h ../../include/graphics_service.h ../../source/graphics/font_catalog.c ../../source/graphics/font_cache.c ../../source/graphics/font_layout.c ../../source/graphics/graphics_service.c stubs/filesystem.h stubs/gl2d.h stubs/nds.h
-	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /utf-8 /W4 /WX /D_CRT_SECURE_NO_WARNINGS /DFONT_CATALOG_TEST_FREAD=fontCatalogTestFread /DFONT_CATALOG_TEST_FOPEN=fontCatalogTestFopen /DGRAPHICS_TEST_FOPEN=graphicsTestFopen /Istubs /I../../include test_font_catalog.c ../../source/graphics/font_catalog.c ../../source/graphics/font_cache.c ../../source/graphics/font_layout.c ../../source/graphics/graphics_service.c /Fe:$@'
+test_font_catalog.exe: test_font_catalog.c ../../include/graphics_opacity.h ../../include/font_catalog.h ../../include/font_cache.h ../../include/graphics_service.h ../../source/graphics/font_catalog.c ../../source/graphics/font_cache.c ../../source/graphics/font_layout.c ../../source/graphics/graphics_service.c ../../source/graphics/graphics_opacity.c stubs/filesystem.h stubs/gl2d.h stubs/nds.h
+	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /utf-8 /W4 /WX /D_CRT_SECURE_NO_WARNINGS /DFONT_CATALOG_TEST_FREAD=fontCatalogTestFread /DFONT_CATALOG_TEST_FOPEN=fontCatalogTestFopen /DGRAPHICS_TEST_FOPEN=graphicsTestFopen /Istubs /I../../include test_font_catalog.c ../../source/graphics/font_catalog.c ../../source/graphics/font_cache.c ../../source/graphics/font_layout.c ../../source/graphics/graphics_service.c ../../source/graphics/graphics_opacity.c /Fe:$@'
 
 test_scene_init.exe: test_scene_init.c ../../include/ui_scene.h
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /I../../include test_scene_init.c ../../source/ui/scene_status.c /Fe:$@'
@@ -223,3 +225,9 @@ test_battle_animation: test_battle_animation.exe
 
 clean:
 	Remove-Item -Force -ErrorAction SilentlyContinue $(TESTS_PS)
+
+test_ui_animation.exe: test_ui_animation.c ../../include/ui_animation.h ../../source/ui/ui_animation.c
+	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /I../../include test_ui_animation.c ../../source/ui/ui_animation.c /Fe:$@'
+
+test_ui_animation_draw.exe: test_ui_animation_draw.c ../../include/graphics_opacity.h ../../include/ui_animation_draw.h ../../include/ui_animation.h ../../source/ui/ui_animation_draw.c ../../source/graphics/graphics_opacity.c
+	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /Istubs /I../../include test_ui_animation_draw.c ../../source/ui/ui_animation_draw.c ../../source/graphics/graphics_opacity.c /Fe:$@'

@@ -67,6 +67,11 @@ void graphicsFontCatalogReset(void);
 bool graphicsFontContains(uint32_t codepoint);
 void graphicsFrameBegin(void);
 void graphicsFrameEnd(void);
+/* 60 translucent draw calls per frame (one text string is one call).
+ * Opaque rectangles/cats do not consume IDs; excess translucent draws skip.
+ * Alpha text APIs and generic sprites consume IDs even with opacity 31.
+ * Legacy graphicsTextDrawTop retains ID 1 and does not consume this budget. */
+unsigned int graphicsTopAlphaDrawsRemaining(void);
 bool graphicsPreviousFrameAvailable(void);
 void graphicsTopDim(void);
 void graphicsSubDim(void);
@@ -79,6 +84,16 @@ void graphicsTextDrawTop(int x, int y, unsigned int scale, uint16_t color,
                          const char *text);
 void graphicsTextDrawSub(int x, int y, unsigned int scale, uint16_t color,
                          const char *text);
+/* Alpha variants: 0 skips drawing, 31 is opaque; values above 31 clamp.
+ * Scale is 256 = 1x. Sub drawing requires background repaint each frame. */
+void graphicsTopFillRectAlpha(int x, int y, int width, int height,
+                              uint16_t color, unsigned int opacity);
+void graphicsSubFillRectAlpha(int x, int y, int width, int height,
+                              uint16_t color, unsigned int opacity);
+void graphicsTextDrawTopAlpha(int x, int y, unsigned int scale, uint16_t color,
+                              const char *text, unsigned int opacity);
+void graphicsTextDrawSubAlpha(int x, int y, unsigned int scale, uint16_t color,
+                              const char *text, unsigned int opacity);
 void graphicsBootstrapTextDrawSub(int x, int y, unsigned int scale,
                                   uint16_t color, const char *text);
 
@@ -95,5 +110,8 @@ void catTextureDraw(CatId cat, CatAction action, int x, int y,
                     bool horizontal_flip);
 void catTextureDrawScaled(CatId cat, CatAction action, int x, int y,
                           bool horizontal_flip, unsigned int scale);
+void catTextureDrawScaledAlpha(CatId cat, CatAction action, int x, int y,
+                               bool horizontal_flip, unsigned int scale,
+                               unsigned int opacity);
 
 #endif

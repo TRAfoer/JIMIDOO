@@ -35,16 +35,10 @@ typedef enum PrebattleSceneResult {
     PREBATTLE_SCENE_START
 } PrebattleSceneResult;
 
-typedef bool (*PrebattleScenePagePreloader)(const PrebattleContext *context,
-                                            PrebattleViewMode mode);
-
 PrebattleCommand prebattleCommandForKeys(uint32_t keys_down);
 PrebattleCommand prebattleTouchCommandAt(int x, int y);
 PrebattleViewMode prebattleViewModeForInput(uint32_t keys_held,
                                             bool touch_held, int x, int y);
-void prebattleSceneSetPagePreloader(PrebattleScenePagePreloader preloader);
-bool prebattleScenePreloadView(const PrebattleContext *context,
-                               PrebattleViewMode mode);
 bool prebattleFormatBuffLine(char *line, size_t capacity,
                              const PrebattleContext *context, BuffId buff);
 bool prebattleScenePrepare(const PrebattleContext *context);

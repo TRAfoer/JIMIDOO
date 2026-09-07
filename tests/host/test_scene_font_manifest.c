@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "font_catalog.h"
 #include "font_layout.h"
 #include "localization.h"
 #include "scene_font_manifest.h"
@@ -55,18 +56,16 @@ static void assertPreviewPagesAndRewardContainDynamicPageText(void)
 
     context.player_cat = CAT_ORANGE;
     context.enemy_cat = CAT_TABBY;
-    request = build(SCENE_PREBATTLE_OVERVIEW, LANG_ZH_CN, &context);
+    request = build(SCENE_PREBATTLE, LANG_ZH_CN, &context);
     assertContainsText(&request, textGet(TEXT_PREBATTLE_TITLE));
     assertContainsText(&request, textGet(TEXT_CAT_ORANGE));
     assertContainsText(&request, textGet(TEXT_CAT_TABBY));
-
-    request = build(SCENE_PREBATTLE_PLAYER_BUFFS, LANG_ZH_CN, &context);
     assertContainsText(&request, textGet(TEXT_PLAYER_BUFFS));
     assertContainsText(&request, textGet(TEXT_BUFF_STRONG));
     assertContainsText(&request, textGet(TEXT_BUFF_RAGE_CAPACITY));
     assertContainsText(&request, "0123456789+");
 
-    request = build(SCENE_PREBATTLE_ENEMY_GROWTH, LANG_EN, &context);
+    request = build(SCENE_PREBATTLE, LANG_EN, &context);
     assertContainsText(&request, textGet(TEXT_ENEMY_GROWTH));
     assertContainsText(&request, textGet(TEXT_STAT_BASE));
     assertContainsText(&request, textGet(TEXT_STAT_FINAL));
@@ -75,6 +74,42 @@ static void assertPreviewPagesAndRewardContainDynamicPageText(void)
     assertContainsText(&request, textGet(TEXT_BUFF_CHOOSE_TITLE));
     assertContainsText(&request, textGet(TEXT_BUFF_STRONG));
     assertContainsText(&request, textGet(TEXT_BUFF_RAGE_CAPACITY));
+}
+
+static void assertEveryPrebattlePairFitsTheRuntimeAtlas(void)
+{
+    FontCatalog catalog;
+    JimiDooGlyphRecord records[FONT_PRELOAD_CAPACITY];
+    Language language;
+    CatId player;
+    CatId enemy;
+
+    assert(fontCatalogOpen(&catalog,
+        "../../nitrofs/fonts/jimidou_glyph_catalog.index.bin",
+        "../../nitrofs/fonts/jimidou_glyph_catalog.data.bin"));
+    for (language = LANG_ZH_CN; language < LANG_COUNT; ++language) {
+        for (player = CAT_ORANGE; player < CAT_COUNT; ++player) {
+            for (enemy = CAT_ORANGE; enemy < CAT_COUNT; ++enemy) {
+                SceneFontContext context = {0};
+                FontPreloadRequest request;
+                FontCache cache;
+                unsigned int index;
+
+                context.player_cat = player;
+                context.enemy_cat = enemy;
+                request = build(SCENE_PREBATTLE, language, &context);
+                assert(request.count <= FONT_PRELOAD_CAPACITY);
+                for (index = 0U; index < request.count; ++index) {
+                    assert(fontCatalogLookup(&catalog, request.codepoints[index],
+                        &records[index], NULL, 0U) == FONT_CATALOG_FOUND);
+                }
+                assert(fontCacheLayout(&cache, records, request.count,
+                                       1024U, 128U));
+                assert(cache.image_bytes <= FONT_CACHE_MAX_IMAGE_BYTES);
+            }
+        }
+    }
+    fontCatalogClose(&catalog);
 }
 
 static void assertBattleAndDebugContainEveryRuntimeCaption(void)
@@ -123,6 +158,7 @@ int main(void)
 {
     assertTitleAndSelectorsContainTheirVisibleLabels();
     assertPreviewPagesAndRewardContainDynamicPageText();
+    assertEveryPrebattlePairFitsTheRuntimeAtlas();
     assertBattleAndDebugContainEveryRuntimeCaption();
     assertEverySceneCanRenderEitherLoadingFailure();
     return 0;

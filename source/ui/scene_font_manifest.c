@@ -86,22 +86,15 @@ static bool buildScene(SceneId scene, const SceneFontContext *context,
                    addTextId(request, TEXT_PREBATTLE_CRISIS) &&
                    addTextId(request, TEXT_CHALLENGE_RANGE) &&
                    addNavigation(request);
-        case SCENE_PREBATTLE_OVERVIEW:
+        case SCENE_PREBATTLE:
             return addPrebattleNavigation(request) &&
                    addTextId(request, TEXT_PREBATTLE_CRISIS) &&
                    addTextId(request, TEXT_CAT_NAME(player)) &&
                    addTextId(request, TEXT_CAT_NAME(enemy)) &&
-                   addFighterStats(request);
-        case SCENE_PREBATTLE_PLAYER_BUFFS:
-            return addPrebattleNavigation(request) &&
+                   addFighterStats(request) &&
                    addTextRange(request, TEXT_BUFF_STRONG,
                                 TEXT_BUFF_RAGE_CAPACITY) &&
-                   addTextId(request, TEXT_BUFF_LEVEL);
-        case SCENE_PREBATTLE_ENEMY_GROWTH:
-            return addPrebattleNavigation(request) &&
-                   addTextId(request, TEXT_STATUS_HP) &&
-                   addTextId(request, TEXT_STATUS_ATTACK) &&
-                   addTextId(request, TEXT_STATUS_COOLDOWN) &&
+                   addTextId(request, TEXT_BUFF_LEVEL) &&
                    addTextId(request, TEXT_STAT_BASE) &&
                    addTextId(request, TEXT_STAT_FINAL) &&
                    addTextId(request, TEXT_NO_SPECIALIZATION);

@@ -77,25 +77,6 @@ static bool transitionToScene(SceneId scene, const char *item,
     return true;
 }
 
-static bool preloadPrebattlePage(const PrebattleContext *context,
-                                 PrebattleViewMode mode)
-{
-    SceneFontContext font_context;
-    SceneId scene;
-
-    if (context == NULL || context->selection == NULL) {
-        return false;
-    }
-    font_context = makeSceneFontContext(context->selection->player_cat,
-                                       context->selection->enemy_cat,
-                                       false, context->debug_mode);
-    scene = mode == PREBATTLE_VIEW_PLAYER_BUFFS ?
-                SCENE_PREBATTLE_PLAYER_BUFFS :
-            mode == PREBATTLE_VIEW_ENEMY_GROWTH ?
-                SCENE_PREBATTLE_ENEMY_GROWTH : SCENE_PREBATTLE_OVERVIEW;
-    return transitionToScene(scene, "Pre-battle", &font_context);
-}
-
 static BattleSetup makeBattleSetup(CatId player, CatId enemy,
                                    FighterSpec player_spec,
                                    FighterSpec enemy_spec,
@@ -211,7 +192,7 @@ static void runOrdinaryMode(CatSelectionSession *session,
                 font_context = makeSceneFontContext(session->player_cat,
                                                     session->enemy_cat,
                                                     *save_warning, false);
-                if (!transitionToScene(SCENE_PREBATTLE_OVERVIEW,
+                if (!transitionToScene(SCENE_PREBATTLE,
                                        "Pre-battle", &font_context)) {
                     return;
                 }
@@ -277,7 +258,6 @@ int main(void)
     if (!graphicsInit()) runSafeLoop(false);
     audio_available = audioInit();
     transition_audio_available = audio_available;
-    prebattleSceneSetPagePreloader(preloadPrebattlePage);
     saveDataInit(&save);
     (void)saveStorageInit(&storage);
     load_result = saveLoad(&storage, &save);

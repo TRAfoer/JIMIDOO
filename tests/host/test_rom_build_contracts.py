@@ -51,6 +51,12 @@ class RomBuildContractTest(unittest.TestCase):
             "FONT_GLYPH_FORMAT_HEADER": temporary / "jimidou_glyph_format.h",
             "FONT_BOOTSTRAP_IMAGE": temporary / "jimidou_bootstrap_font.a5i3.bin",
             "FONT_BOOTSTRAP_HEADER": temporary / "jimidou_bootstrap_font.h",
+            "FONT_PROFILE_DIR": temporary,
+            "FONT_PROFILE_HEADER": temporary / "jimidou_font_profiles.h",
+            "FONT_GAME_ZH_CN_PROFILE": temporary / "jimidou_game_zh_cn.profile.bin",
+            "FONT_GAME_EN_PROFILE": temporary / "jimidou_game_en.profile.bin",
+            "FONT_DEBUG_ZH_CN_PROFILE": temporary / "jimidou_debug_zh_cn.profile.bin",
+            "FONT_DEBUG_EN_PROFILE": temporary / "jimidou_debug_en.profile.bin",
             "NITROFS_CAT_PAYLOADS": temporary / "orange_idle.img.bin",
             "NITROFS_BACKGROUND_PAYLOADS": temporary / "alley_day.img.bin",
             "NITROFS_BGM_PAYLOADS": temporary / "menu.wav",
@@ -61,7 +67,10 @@ class RomBuildContractTest(unittest.TestCase):
         (info_dir / "soundbank.h").write_bytes(b"header")
         (soundbank_dir / "soundbank.bin").write_bytes(b"bank")
         for name, paths in controlled.items():
-            if name in {"ROM", "ELF", "BUILDDIR", "SOUNDBANKINFODIR", "SOUNDBANKDIR"}:
+            if name in {
+                "ROM", "ELF", "BUILDDIR", "SOUNDBANKINFODIR",
+                "SOUNDBANKDIR", "FONT_PROFILE_DIR",
+            }:
                 continue
             for path in paths if isinstance(paths, list) else [paths]:
                 path.write_bytes(b"asset")
@@ -75,6 +84,11 @@ class RomBuildContractTest(unittest.TestCase):
                 controlled["FONT_GLYPH_FORMAT_HEADER"],
                 controlled["FONT_BOOTSTRAP_IMAGE"],
                 controlled["FONT_BOOTSTRAP_HEADER"],
+                controlled["FONT_PROFILE_HEADER"],
+                controlled["FONT_GAME_ZH_CN_PROFILE"],
+                controlled["FONT_GAME_EN_PROFILE"],
+                controlled["FONT_DEBUG_ZH_CN_PROFILE"],
+                controlled["FONT_DEBUG_EN_PROFILE"],
             ],
             [
                 controlled["NITROFS_CAT_PAYLOADS"],
@@ -124,6 +138,7 @@ class RomBuildContractTest(unittest.TestCase):
                 (variables["NITROFS_BACKGROUND_PAYLOADS"], False),
                 (variables["NITROFS_BGM_PAYLOADS"], False),
                 (variables["FONT_GLYPH_CATALOG_DATA"], False),
+                (variables["FONT_GAME_ZH_CN_PROFILE"], False),
             )
             for changed, expects_soundbank in cases:
                 with self.subTest(changed=changed):
@@ -196,7 +211,6 @@ class RomBuildContractTest(unittest.TestCase):
             ]
             leaked_result = self.run_make(
                 "--dry-run",
-                "--what-if=source/localization/strings_zh_cn.c",
                 f"--what-if={cat_payload_path}",
                 *leaked_common,
                 variables["ROM"],
@@ -205,7 +219,6 @@ class RomBuildContractTest(unittest.TestCase):
 
             result = self.run_make(
                 "--dry-run",
-                "--what-if=source/localization/strings_zh_cn.c",
                 f"--what-if={cat_payload_path}",
                 *common,
                 variables["ROM"],
@@ -301,6 +314,13 @@ class RomBuildContractTest(unittest.TestCase):
                 "FONT_GLYPH_FORMAT_HEADER": [ROOT / variables["FONT_GLYPH_FORMAT_HEADER"]],
                 "FONT_BOOTSTRAP_IMAGE": [ROOT / variables["FONT_BOOTSTRAP_IMAGE"]],
                 "FONT_BOOTSTRAP_HEADER": [ROOT / variables["FONT_BOOTSTRAP_HEADER"]],
+                "FONT_PROFILE_HEADER": [ROOT / variables["FONT_PROFILE_HEADER"]],
+                "FONT_PROFILE_ASSETS": [
+                    ROOT / variables["FONT_GAME_ZH_CN_PROFILE"],
+                    ROOT / variables["FONT_GAME_EN_PROFILE"],
+                    ROOT / variables["FONT_DEBUG_ZH_CN_PROFILE"],
+                    ROOT / variables["FONT_DEBUG_EN_PROFILE"],
+                ],
             }
 
             base_time = time.time() + 172800
@@ -313,6 +333,8 @@ class RomBuildContractTest(unittest.TestCase):
                 + font_paths["FONT_GLYPH_FORMAT_HEADER"]
                 + font_paths["FONT_BOOTSTRAP_IMAGE"]
                 + font_paths["FONT_BOOTSTRAP_HEADER"]
+                + font_paths["FONT_PROFILE_HEADER"]
+                + font_paths["FONT_PROFILE_ASSETS"]
                 + font_paths["FONT_SOURCE"]
             )
             for index, path in enumerate(ordered):

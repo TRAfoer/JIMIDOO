@@ -16,7 +16,7 @@
 #include "prebattle_scene.h"
 #include "progression_flow.h"
 #include "save_service.h"
-#include "scene_font_manifest.h"
+#include "scene_font_profile.h"
 #include "transition_profile.h"
 #include "ui_scene.h"
 
@@ -43,6 +43,12 @@ static void serviceLoading(void *context)
     if (transition_audio_available) audioUpdate();
 }
 
+static uint32_t readLoadingTicks(void *context)
+{
+    (void)context;
+    return timerTicks2usec(cpuGetTiming());
+}
+
 static SceneFontContext makeSceneFontContext(CatId player, CatId enemy,
                                              bool save_warning,
                                              bool debug_battle)
@@ -60,25 +66,30 @@ static SceneFontContext makeSceneFontContext(CatId player, CatId enemy,
 static bool transitionToScene(SceneId scene, const char *item,
                               const SceneFontContext *context)
 {
-    FontPreloadRequest request;
+    FontProfileId profile;
     GraphicsFontPreloadStatus status;
     Language language = titleSceneLanguage();
 
+    profile = sceneFontProfileResolve(scene, language, context);
+    if (profile == FONT_PROFILE_INVALID) return false;
+    if (graphicsFontProfileActive(profile)) return true;
+    cpuStartTiming(0);
     transitionProfileBegin(item);
-    loadingSceneBegin(language, item, waitForLoadingVBlank,
-                      serviceLoading, NULL);
-    transitionProfileMark("loading-background");
-    if (!sceneFontManifestBuild(scene, language, context, &request)) {
-        loadingSceneFail(LOADING_SCENE_FAILURE_TEXT_CAPACITY);
-        runSafeLoop(transition_audio_available);
-    }
-    status = loadingScenePreloadFont(&request);
+    loadingSceneBeginDeferred(language, item, UINT32_C(100000),
+                              readLoadingTicks, waitForLoadingVBlank,
+                              serviceLoading, NULL);
+    status = graphicsFontActivateProfile(profile, loadingSceneReport, NULL);
     if (status != GRAPHICS_FONT_PRELOAD_OK) {
+        loadingSceneFail(
+            status == GRAPHICS_FONT_PRELOAD_WORKING_SET_TOO_LARGE ?
+                LOADING_SCENE_FAILURE_TEXT_CAPACITY :
+                LOADING_SCENE_FAILURE_GLYPH_LOAD);
         runSafeLoop(transition_audio_available);
     }
     loadingSceneFinish();
-    transitionProfileMark("forced-vblank");
+    transitionProfileMark("loading-finish");
     transitionProfileEnd();
+    (void)cpuEndTiming();
     return true;
 }
 

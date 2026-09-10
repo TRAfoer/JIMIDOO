@@ -54,6 +54,7 @@ FONT_GLYPH_CATALOG_DATA	:= nitrofs/fonts/jimidou_glyph_catalog.data.bin
 FONT_GLYPH_FORMAT_HEADER	:= include/generated/jimidou_glyph_format.h
 FONT_BOOTSTRAP_IMAGE	:= nitrofs/fonts/jimidou_bootstrap_font.a5i3.bin
 FONT_BOOTSTRAP_HEADER	:= include/generated/jimidou_bootstrap_font.h
+FONT_PROFILE_DIR	:= nitrofs/fonts
 FONT_PROFILE_HEADER	:= include/generated/jimidou_font_profiles.h
 FONT_GAME_ZH_CN_PROFILE	:= nitrofs/fonts/jimidou_game_zh_cn.profile.bin
 FONT_GAME_EN_PROFILE	:= nitrofs/fonts/jimidou_game_en.profile.bin
@@ -255,7 +256,7 @@ $(FONT_GLYPH_GENERATED_ASSETS) &: $(FONT_SOURCE_PREREQUISITE) \
 		--format-header $(FONT_GLYPH_FORMAT_HEADER) \
 		--bootstrap-image $(FONT_BOOTSTRAP_IMAGE) \
 		--bootstrap-header $(FONT_BOOTSTRAP_HEADER) \
-		--profile-dir nitrofs/fonts \
+		--profile-dir $(FONT_PROFILE_DIR) \
 		--profile-header $(FONT_PROFILE_HEADER)
 
 host-test:

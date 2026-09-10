@@ -80,6 +80,7 @@ host-test: $(TESTS)
 	& "$(PYTHON)" test_asset_dependencies.py
 	& "$(PYTHON)" test_rom_build_contracts.py
 	& "$(PYTHON)" test_selection_flow_contract.py
+	& "$(PYTHON)" test_font_transition_contract.py
 	powershell.exe -NoProfile -ExecutionPolicy Bypass -File test_host_tool_discovery.ps1
 	powershell.exe -NoProfile -ExecutionPolicy Bypass -File test_audio_assets.ps1
 

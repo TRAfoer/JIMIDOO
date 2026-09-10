@@ -7,6 +7,7 @@
 #include "font_cache.h"
 #include "font_layout.h"
 #include "game_config.h"
+#include "generated/jimidou_font_profiles.h"
 
 typedef void (*FontLoadProgressCallback)(unsigned int loaded,
                                          unsigned int total,
@@ -63,6 +64,9 @@ bool graphicsInit(void);
 GraphicsFontPreloadStatus graphicsFontPreload(
     const FontPreloadRequest *request, FontLoadProgressCallback callback,
     void *context);
+GraphicsFontPreloadStatus graphicsFontActivateProfile(
+    FontProfileId profile, FontLoadProgressCallback callback, void *context);
+bool graphicsFontProfileActive(FontProfileId profile);
 void graphicsFontCatalogReset(void);
 bool graphicsFontContains(uint32_t codepoint);
 void graphicsFrameBegin(void);

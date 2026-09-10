@@ -17,6 +17,7 @@
 #define TEST_BAD_INDEX_PATH "test_font_catalog_bad.index.bin"
 #define TEST_BAD_DATA_PATH "test_font_catalog_bad.data.bin"
 #define TEST_BOOTSTRAP_PATH "test_font_catalog_bootstrap.a5i3.bin"
+#define TEST_PROFILE_PATH "test_font_catalog.profile.bin"
 #define TEST_BUCKET_ENTRIES (JIMIDOO_GLYPH_BUCKET_COUNT + 1U)
 
 typedef struct FixtureGlyph {
@@ -48,6 +49,9 @@ static unsigned int first_progress_read_count;
 static unsigned int progress_call_count;
 static unsigned int bootstrap_open_count;
 static unsigned int legacy_atlas_open_count;
+static unsigned int profile_open_count;
+static unsigned int profile_read_count;
+static unsigned int texture_upload_count;
 static bool upload_succeeds = true;
 static bool fail_catalog_reads;
 static uint32_t absent_during_upload;
@@ -146,6 +150,42 @@ static void writeRecord(FILE *file, const FixtureGlyph *glyph)
     assert(fputc(0, file) != EOF);
     assert(fputc(0, file) != EOF);
     assert(fputc(glyph->flags, file) != EOF);
+}
+
+static void writeProfileFixture(unsigned int glyph_count)
+{
+    FILE *file = fopen(TEST_PROFILE_PATH, "wb");
+    uint8_t zeroes[1024] = {0};
+    unsigned int index;
+
+    assert(file != NULL);
+    writeU32(file, JIMIDOO_FONT_PROFILE_MAGIC);
+    writeU16(file, JIMIDOO_FONT_PROFILE_VERSION);
+    writeU16(file, JIMIDOO_FONT_PROFILE_HEADER_SIZE);
+    writeU16(file, JIMIDOO_FONT_PROFILE_RECORD_SIZE);
+    writeU16(file, 1024U);
+    writeU16(file, 128U);
+    writeU16(file, 0U);
+    writeU32(file, glyph_count);
+    writeU32(file, glyph_count * JIMIDOO_FONT_PROFILE_RECORD_SIZE);
+    writeU32(file, 1024U * 128U);
+    writeU32(file, 0U);
+    for (index = 0U; index < glyph_count; ++index) {
+        writeU32(file, UINT32_C(0x20) + index);
+        writeU16(file, 0U);
+        writeU16(file, 0U);
+        assert(fputc(0, file) != EOF);
+        assert(fputc(0, file) != EOF);
+        assert(fputc(5, file) != EOF);
+        assert(fputc(0, file) != EOF);
+        assert(fputc(0, file) != EOF);
+        assert(fputc(1, file) != EOF);
+        writeU16(file, 0U);
+    }
+    for (index = 0U; index < 128U; ++index) {
+        assert(fwrite(zeroes, 1U, sizeof(zeroes), file) == sizeof(zeroes));
+    }
+    assert(fclose(file) == 0);
 }
 
 static void writeFixtureWithPixelSize(const char *index_path,
@@ -645,6 +685,47 @@ static void assertLoadingBackdropTracksAndDimsFrames(void)
     assert(graphicsPreviousFrameAvailable());
 }
 
+static void assertActiveProfileIsAZeroIoNoOpAndFailureIsAtomic(void)
+{
+    unsigned int opens;
+    unsigned int uploads;
+
+    writeBootstrapFixture();
+    assert(graphicsInit());
+    writeProfileFixture(
+        jimidou_font_profiles[FONT_PROFILE_GAME_EN].glyph_count);
+    profile_open_count = 0U;
+    profile_read_count = 0U;
+    texture_upload_count = 0U;
+    upload_succeeds = true;
+    assert(graphicsFontActivateProfile(FONT_PROFILE_GAME_EN, NULL, NULL) ==
+           GRAPHICS_FONT_PRELOAD_OK);
+    assert(graphicsFontProfileActive(FONT_PROFILE_GAME_EN));
+    assert(graphicsFontContains(UINT32_C(0x41)));
+    opens = profile_open_count;
+    uploads = texture_upload_count;
+    assert(graphicsFontActivateProfile(FONT_PROFILE_GAME_EN, NULL, NULL) ==
+           GRAPHICS_FONT_PRELOAD_OK);
+    assert(profile_open_count == opens);
+    assert(texture_upload_count == uploads);
+
+    writeProfileFixture(1U);
+    assert(graphicsFontActivateProfile(FONT_PROFILE_GAME_ZH_CN, NULL, NULL) ==
+           GRAPHICS_FONT_PRELOAD_CATALOG_ERROR);
+    assert(graphicsFontProfileActive(FONT_PROFILE_GAME_EN));
+    assert(graphicsFontContains(UINT32_C(0x41)));
+    assert(texture_upload_count == uploads);
+
+    writeProfileFixture(
+        jimidou_font_profiles[FONT_PROFILE_GAME_ZH_CN].glyph_count);
+    upload_succeeds = false;
+    assert(graphicsFontActivateProfile(FONT_PROFILE_GAME_ZH_CN, NULL, NULL) ==
+           GRAPHICS_FONT_PRELOAD_UPLOAD_ERROR);
+    assert(graphicsFontProfileActive(FONT_PROFILE_GAME_EN));
+    assert(graphicsFontContains(UINT32_C(0x41)));
+    upload_succeeds = true;
+}
+
 size_t fontCatalogTestFread(void *destination, size_t item_size,
                             size_t item_count, FILE *file)
 {
@@ -653,6 +734,22 @@ size_t fontCatalogTestFread(void *destination, size_t item_size,
         return 0U;
     }
     return fread(destination, item_size, item_count, file);
+}
+
+size_t fontProfileTestFread(void *destination, size_t item_size,
+                            size_t item_count, FILE *file)
+{
+    ++profile_read_count;
+    return fread(destination, item_size, item_count, file);
+}
+
+FILE *fontProfileTestFopen(const char *path, const char *mode)
+{
+    if (strstr(path, ".profile.bin") != NULL) {
+        ++profile_open_count;
+        path = TEST_PROFILE_PATH;
+    }
+    return fopen(path, mode);
 }
 
 FILE *fontCatalogTestFopen(const char *path, const char *mode)
@@ -733,6 +830,9 @@ int glTexImageNtr2D(int type, int width, int height, int parameters,
     (void)palette;
     assert((width == 1024 && height == 128) ||
            (width == 256 && height == 256));
+    if (width == 1024 && height == 128) {
+        ++texture_upload_count;
+    }
     upload_read_count = catalog_read_count;
     assert(!graphicsFontContains(absent_during_upload));
     return upload_succeeds;
@@ -921,10 +1021,12 @@ int main(void)
     assertUploadFailureDoesNotReportCompleteProgress();
     assertPreloadReadsBeforeActivationAndContainsDoesNoIo();
     assertCatalogStaysResidentUntilExplicitReset();
+    assertActiveProfileIsAZeroIoNoOpAndFailureIsAtomic();
     remove(TEST_INDEX_PATH);
     remove(TEST_DATA_PATH);
     remove(TEST_BAD_INDEX_PATH);
     remove(TEST_BAD_DATA_PATH);
     remove(TEST_BOOTSTRAP_PATH);
+    remove(TEST_PROFILE_PATH);
     return 0;
 }

@@ -11,6 +11,7 @@
 
 #include "font_cache.h"
 #include "font_catalog.h"
+#include "font_profile.h"
 #include "generated/jimidou_bootstrap_font.h"
 #include "transition_profile.h"
 
@@ -55,6 +56,7 @@ static JimiDooGlyphRecord staged_font_records[FONT_PRELOAD_CAPACITY];
 static FontCache active_font_cache;
 static FontCache staged_font_cache;
 static FontCatalog font_catalog;
+static FontProfileId active_font_profile = FONT_PROFILE_INVALID;
 static bool runtime_font_cache_active;
 static int font_texture_id = -1;
 static unsigned int font_texture_width = JIMIDOO_BOOTSTRAP_FONT_WIDTH;
@@ -173,6 +175,7 @@ static bool loadBootstrapFont(void)
     font_texture_width = JIMIDOO_BOOTSTRAP_FONT_WIDTH;
     fontCacheSetActive(&active_font_cache);
     runtime_font_cache_active = true;
+    active_font_profile = FONT_PROFILE_INVALID;
     return true;
 }
 
@@ -310,11 +313,51 @@ GraphicsFontPreloadStatus graphicsFontPreload(
     if (!uploadStagedFont()) {
         return GRAPHICS_FONT_PRELOAD_UPLOAD_ERROR;
     }
+    active_font_profile = FONT_PROFILE_INVALID;
     transitionProfileMark("texture-upload");
     if (callback != NULL) {
         callback(total, total, context);
     }
     return GRAPHICS_FONT_PRELOAD_OK;
+}
+
+GraphicsFontPreloadStatus graphicsFontActivateProfile(
+    FontProfileId profile, FontLoadProgressCallback callback, void *context)
+{
+    FontProfileLoadStatus load_status;
+
+    if ((unsigned int)profile >= FONT_PROFILE_COUNT) {
+        return GRAPHICS_FONT_PRELOAD_INVALID_REQUEST;
+    }
+    if (profile == active_font_profile) {
+        return GRAPHICS_FONT_PRELOAD_OK;
+    }
+    load_status = fontProfileLoad(
+        &jimidou_font_profiles[profile], &staged_font_cache,
+        staged_font_texture_pixels, sizeof(staged_font_texture_pixels),
+        callback, context);
+    if (load_status != FONT_PROFILE_LOAD_OK) {
+        if (load_status == FONT_PROFILE_LOAD_CAPACITY_ERROR) {
+            return GRAPHICS_FONT_PRELOAD_WORKING_SET_TOO_LARGE;
+        }
+        if (load_status == FONT_PROFILE_LOAD_INVALID_ARGUMENT) {
+            return GRAPHICS_FONT_PRELOAD_INVALID_REQUEST;
+        }
+        return GRAPHICS_FONT_PRELOAD_CATALOG_ERROR;
+    }
+    transitionProfileMark("profile-sequential-read");
+    if (!uploadStagedFont()) {
+        return GRAPHICS_FONT_PRELOAD_UPLOAD_ERROR;
+    }
+    active_font_profile = profile;
+    transitionProfileMark("texture-upload");
+    return GRAPHICS_FONT_PRELOAD_OK;
+}
+
+bool graphicsFontProfileActive(FontProfileId profile)
+{
+    return (unsigned int)profile < FONT_PROFILE_COUNT &&
+        profile == active_font_profile;
 }
 
 void graphicsFontCatalogReset(void)

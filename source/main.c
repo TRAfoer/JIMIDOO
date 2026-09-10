@@ -17,6 +17,7 @@
 #include "progression_flow.h"
 #include "save_service.h"
 #include "scene_font_manifest.h"
+#include "transition_profile.h"
 #include "ui_scene.h"
 
 static void runSafeLoop(bool audio_available) __attribute__((noreturn));
@@ -63,8 +64,10 @@ static bool transitionToScene(SceneId scene, const char *item,
     GraphicsFontPreloadStatus status;
     Language language = titleSceneLanguage();
 
+    transitionProfileBegin(item);
     loadingSceneBegin(language, item, waitForLoadingVBlank,
                       serviceLoading, NULL);
+    transitionProfileMark("loading-background");
     if (!sceneFontManifestBuild(scene, language, context, &request)) {
         loadingSceneFail(LOADING_SCENE_FAILURE_TEXT_CAPACITY);
         runSafeLoop(transition_audio_available);
@@ -74,6 +77,8 @@ static bool transitionToScene(SceneId scene, const char *item,
         runSafeLoop(transition_audio_available);
     }
     loadingSceneFinish();
+    transitionProfileMark("forced-vblank");
+    transitionProfileEnd();
     return true;
 }
 

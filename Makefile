@@ -63,6 +63,10 @@ FONT_FILE_ARGUMENT	= --font "$(FONT_SOURCE)"
 
 DEFINES		:=
 
+ifeq ($(JIMIDOO_PROFILE_TRANSITIONS),1)
+DEFINES		+= -DJIMIDOO_PROFILE_TRANSITIONS
+endif
+
 # Libraries
 # ---------
 

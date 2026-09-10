@@ -12,6 +12,7 @@
 #include "font_cache.h"
 #include "font_catalog.h"
 #include "generated/jimidou_bootstrap_font.h"
+#include "transition_profile.h"
 
 #define SCREEN_WIDTH 256
 #define SCREEN_HEIGHT 192
@@ -284,6 +285,7 @@ GraphicsFontPreloadStatus graphicsFontPreload(
         fontCatalogClose(&font_catalog);
         return GRAPHICS_FONT_PRELOAD_CATALOG_ERROR;
     }
+    transitionProfileMark("catalog-open-and-verify");
     for (index = 0U; index < request->count; ++index) {
         if (!resolveCatalogRecord(request->codepoints[index],
                                   &staged_font_records[index])) {
@@ -294,6 +296,7 @@ GraphicsFontPreloadStatus graphicsFontPreload(
             callback(index + 1U, total, context);
         }
     }
+    transitionProfileMark("record-lookups");
     if (!fontCacheLayout(&staged_font_cache, staged_font_records,
                          request->count, FONT_RUNTIME_TEXTURE_WIDTH,
                          FONT_RUNTIME_TEXTURE_HEIGHT)) {
@@ -303,9 +306,11 @@ GraphicsFontPreloadStatus graphicsFontPreload(
         graphicsFontCatalogReset();
         return GRAPHICS_FONT_PRELOAD_CATALOG_ERROR;
     }
+    transitionProfileMark("pixel-reads-and-layout");
     if (!uploadStagedFont()) {
         return GRAPHICS_FONT_PRELOAD_UPLOAD_ERROR;
     }
+    transitionProfileMark("texture-upload");
     if (callback != NULL) {
         callback(total, total, context);
     }

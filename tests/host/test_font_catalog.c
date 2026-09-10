@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <filesystem.h>
@@ -44,6 +45,9 @@ static const uint8_t fixture_data[134] = {
 };
 
 static unsigned int catalog_read_count;
+static unsigned int data_file_read_count;
+static size_t data_file_bytes_read;
+static FILE *tracked_data_file;
 static unsigned int upload_read_count;
 static unsigned int first_progress_read_count;
 static unsigned int progress_call_count;
@@ -186,6 +190,28 @@ static void writeProfileFixture(unsigned int glyph_count)
         assert(fwrite(zeroes, 1U, sizeof(zeroes), file) == sizeof(zeroes));
     }
     assert(fclose(file) == 0);
+#ifdef JIMIDOO_VERIFY_FONT_PAYLOADS
+    {
+        size_t payload_size =
+            glyph_count * JIMIDOO_FONT_PROFILE_RECORD_SIZE + 1024U * 128U;
+        uint8_t *payload = malloc(payload_size);
+        uint32_t payload_crc;
+
+        assert(payload != NULL);
+        file = fopen(TEST_PROFILE_PATH, "rb");
+        assert(file != NULL);
+        assert(fseek(file, JIMIDOO_FONT_PROFILE_HEADER_SIZE, SEEK_SET) == 0);
+        assert(fread(payload, 1U, payload_size, file) == payload_size);
+        assert(fclose(file) == 0);
+        payload_crc = crc32(payload, payload_size);
+        free(payload);
+        file = fopen(TEST_PROFILE_PATH, "r+b");
+        assert(file != NULL);
+        assert(fseek(file, 28L, SEEK_SET) == 0);
+        writeU32(file, payload_crc);
+        assert(fclose(file) == 0);
+    }
+#endif
 }
 
 static void writeFixtureWithPixelSize(const char *index_path,
@@ -386,7 +412,12 @@ static void assertDataCorruptionExactEofAndIndexPairingAreRejected(void)
                  JIMIDOO_GLYPH_VERSION, false);
     overwriteByte(TEST_BAD_DATA_PATH, JIMIDOO_GLYPH_DATA_HEADER_SIZE,
                   UINT8_C(0x00));
+#ifdef JIMIDOO_VERIFY_FONT_PAYLOADS
     assert(!fontCatalogOpen(&catalog, TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH));
+#else
+    assert(fontCatalogOpen(&catalog, TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH));
+    fontCatalogClose(&catalog);
+#endif
 
     writeFixture(TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH, JIMIDOO_GLYPH_MAGIC,
                  JIMIDOO_GLYPH_VERSION, false);
@@ -400,6 +431,23 @@ static void assertDataCorruptionExactEofAndIndexPairingAreRejected(void)
     assert(fputc(0, file) != EOF);
     assert(fclose(file) == 0);
     assert(!fontCatalogOpen(&catalog, TEST_BAD_INDEX_PATH, TEST_BAD_DATA_PATH));
+}
+
+static void assertReleaseCatalogOpenDoesNotReadPixelPayload(void)
+{
+#ifndef JIMIDOO_VERIFY_FONT_PAYLOADS
+    FontCatalog catalog;
+
+    writeFixture(TEST_INDEX_PATH, TEST_DATA_PATH, JIMIDOO_GLYPH_MAGIC,
+                 JIMIDOO_GLYPH_VERSION, false);
+    data_file_read_count = 0U;
+    data_file_bytes_read = 0U;
+    tracked_data_file = NULL;
+    assert(fontCatalogOpen(&catalog, TEST_INDEX_PATH, TEST_DATA_PATH));
+    assert(data_file_read_count == 1U);
+    assert(data_file_bytes_read == JIMIDOO_GLYPH_DATA_HEADER_SIZE);
+    fontCatalogClose(&catalog);
+#endif
 }
 
 static void assertOutOfRangeOffsetsAndMissingCodepointsAreDistinct(void)
@@ -730,6 +778,10 @@ size_t fontCatalogTestFread(void *destination, size_t item_size,
                             size_t item_count, FILE *file)
 {
     ++catalog_read_count;
+    if (file == tracked_data_file) {
+        ++data_file_read_count;
+        data_file_bytes_read += item_size * item_count;
+    }
     if (fail_catalog_reads) {
         return 0U;
     }
@@ -755,6 +807,7 @@ FILE *fontProfileTestFopen(const char *path, const char *mode)
 FILE *fontCatalogTestFopen(const char *path, const char *mode)
 {
     bool clone = false;
+    bool data_file = strcmp(path, TEST_DATA_PATH) == 0;
     if (strcmp(path, "nitro:/fonts/jimidou_glyph_catalog.index.bin") == 0) {
         path = TEST_INDEX_PATH;
         clone = true;
@@ -763,6 +816,7 @@ FILE *fontCatalogTestFopen(const char *path, const char *mode)
                     "nitro:/fonts/jimidou_glyph_catalog.data.bin") == 0) {
         path = TEST_DATA_PATH;
         clone = true;
+        data_file = true;
     }
     if (clone) {
         FILE *source = fopen(path, mode);
@@ -778,9 +832,16 @@ FILE *fontCatalogTestFopen(const char *path, const char *mode)
         assert(ferror(source) == 0);
         assert(fclose(source) == 0);
         rewind(copy);
+        if (data_file) {
+            tracked_data_file = copy;
+        }
         return copy;
     }
-    return fopen(path, mode);
+    {
+        FILE *file = fopen(path, mode);
+        if (data_file) tracked_data_file = file;
+        return file;
+    }
 }
 
 FILE *graphicsTestFopen(const char *path, const char *mode)
@@ -1011,6 +1072,7 @@ int main(void)
     assertAnimationOpacityRendersAndRestoresState();
     assertInvalidHeadersAndTruncatedDirectoryAreRejected();
     assertDataCorruptionExactEofAndIndexPairingAreRejected();
+    assertReleaseCatalogOpenDoesNotReadPixelPayload();
     assertGraphicsInitUsesBootstrapInsteadOfLegacyAtlas();
     assertBootstrapHeaderPayloadAndExactEofAreValidated();
     assertBootstrapSubDrawIgnoresTheActiveMainCache();

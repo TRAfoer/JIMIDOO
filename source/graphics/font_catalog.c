@@ -67,6 +67,7 @@ static bool readExactAt(FILE *file, uint32_t file_size, uint32_t offset,
     return size == 0U || catalogFread(destination, 1U, size, file) == size;
 }
 
+#ifdef JIMIDOO_VERIFY_FONT_PAYLOADS
 static bool crc32At(FILE *file, uint32_t file_size, uint32_t offset,
                     uint32_t size, uint32_t *result)
 {
@@ -102,6 +103,7 @@ static bool crc32At(FILE *file, uint32_t file_size, uint32_t offset,
     *result = ~crc;
     return true;
 }
+#endif
 
 static bool validDirectory(const FontCatalog *catalog)
 {
@@ -157,7 +159,9 @@ bool fontCatalogOpen(FontCatalog *catalog, const char *index_path,
     uint32_t index_data_size;
     uint32_t index_payload_size;
     uint32_t index_payload_crc;
+#ifdef JIMIDOO_VERIFY_FONT_PAYLOADS
     uint32_t computed_payload_crc;
+#endif
 
     if (catalog == NULL || index_path == NULL || data_path == NULL) {
         return false;
@@ -213,14 +217,19 @@ bool fontCatalogOpen(FontCatalog *catalog, const char *index_path,
     expected_index_size = catalog->records_offset +
         catalog->record_count * JIMIDOO_GLYPH_RECORD_SIZE;
     if (catalog->index_size != expected_index_size ||
-        !crc32At((FILE *)catalog->data_file, catalog->data_size,
-                 catalog->data_payload_offset, catalog->data_payload_size,
-                 &computed_payload_crc) ||
-        computed_payload_crc != index_payload_crc ||
         !readDirectory(catalog) || !validDirectory(catalog)) {
         fontCatalogClose(catalog);
         return false;
     }
+#ifdef JIMIDOO_VERIFY_FONT_PAYLOADS
+    if (!crc32At((FILE *)catalog->data_file, catalog->data_size,
+                 catalog->data_payload_offset, catalog->data_payload_size,
+                 &computed_payload_crc) ||
+        computed_payload_crc != index_payload_crc) {
+        fontCatalogClose(catalog);
+        return false;
+    }
+#endif
     catalog->is_open = true;
     return true;
 }

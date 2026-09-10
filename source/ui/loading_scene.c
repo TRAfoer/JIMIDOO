@@ -7,7 +7,6 @@
 #include "graphics_service.h"
 
 enum {
-    LOADING_MINIMUM_VBLANKS = 12,
     LOADING_TEXT_Y = 84,
     LOADING_SUB_TEXT_Y = 70,
     LOADING_PERCENT_Y = 96,
@@ -21,12 +20,15 @@ enum {
 
 static LoadingSceneVBlankWaiter loading_waiter;
 static LoadingSceneService loading_service;
+static LoadingSceneTickReader loading_ticks;
 static void *loading_context;
-static unsigned int loading_vblanks;
+static uint32_t loading_start_ticks;
+static uint32_t loading_threshold_us;
 static unsigned int loading_highest_percent;
 static unsigned int loading_drawn_bucket;
 static bool loading_active;
 static bool loading_failed;
+static bool loading_visible;
 static bool loading_background_loaded;
 static LoadingSceneFailure loading_failure;
 static uint32_t loading_background_state = UINT32_C(0x4C6F6164);
@@ -89,7 +91,6 @@ static void waitLoadingFrame(void)
 {
     if (loading_waiter != NULL) loading_waiter(loading_context);
     serviceLoading();
-    ++loading_vblanks;
 }
 
 static void drawInitialFrame(void)
@@ -119,22 +120,49 @@ static void drawInitialFrame(void)
     waitLoadingFrame();
 }
 
+static void showLoadingIfReady(bool force)
+{
+    bool threshold_reached = loading_threshold_us == 0U;
+
+    if (!loading_active || loading_visible) return;
+    if (!threshold_reached && loading_ticks != NULL) {
+        threshold_reached =
+            loading_ticks(loading_context) - loading_start_ticks >=
+            loading_threshold_us;
+    }
+    if (!force && !threshold_reached) return;
+    drawInitialFrame();
+    loading_visible = true;
+}
+
 void loadingSceneBegin(Language language, const char *item,
                        LoadingSceneVBlankWaiter wait_for_vblank,
                        LoadingSceneService service, void *context)
+{
+    loadingSceneBeginDeferred(language, item, 0U, NULL, wait_for_vblank,
+                              service, context);
+}
+
+void loadingSceneBeginDeferred(Language language, const char *item,
+                               uint32_t threshold_us,
+                               LoadingSceneTickReader ticks,
+                               LoadingSceneVBlankWaiter wait_for_vblank,
+                               LoadingSceneService service, void *context)
 {
     textSetLanguage(language);
     (void)item;
     loading_waiter = wait_for_vblank;
     loading_service = service;
+    loading_ticks = ticks;
     loading_context = context;
-    loading_vblanks = 0u;
+    loading_start_ticks = ticks != NULL ? ticks(context) : 0U;
+    loading_threshold_us = threshold_us;
     loading_highest_percent = 0u;
     loading_drawn_bucket = 0u;
     loading_active = true;
     loading_failed = false;
+    loading_visible = false;
     loading_background_loaded = false;
-    drawInitialFrame();
 }
 
 void loadingSceneReport(unsigned int loaded, unsigned int total,
@@ -151,12 +179,12 @@ void loadingSceneReport(unsigned int loaded, unsigned int total,
         (unsigned int)(((uint64_t)loaded * 100U) / total);
     if (percent < loading_highest_percent) percent = loading_highest_percent;
     loading_highest_percent = percent;
+    showLoadingIfReady(false);
+    if (!loading_visible) return;
     bucket = percent == 100U ? 100U : (percent / 5U) * 5U;
     if (bucket <= loading_drawn_bucket) return;
     loading_drawn_bucket = bucket;
     drawProgressSub(percent);
-    if (loading_waiter != NULL) loading_waiter(loading_context);
-    ++loading_vblanks;
 }
 
 GraphicsFontPreloadStatus loadingScenePreloadFont(
@@ -183,6 +211,7 @@ void loadingSceneFail(LoadingSceneFailure failure)
     if (!loading_active || loading_failed) {
         return;
     }
+    showLoadingIfReady(true);
     loading_failure = failure == LOADING_SCENE_FAILURE_TEXT_CAPACITY ?
         LOADING_SCENE_FAILURE_TEXT_CAPACITY :
         LOADING_SCENE_FAILURE_GLYPH_LOAD;
@@ -205,10 +234,7 @@ void loadingSceneFinish(void)
     if (!loading_active || loading_failed) {
         return;
     }
-    while (loading_vblanks < LOADING_MINIMUM_VBLANKS) {
-        waitLoadingFrame();
-    }
-    if (loading_background_loaded) {
+    if (loading_visible && loading_background_loaded) {
         battleBackgroundReset();
         loading_background_loaded = false;
     }

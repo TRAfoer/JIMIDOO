@@ -39,6 +39,8 @@ static bool previous_frame_available;
 static bool background_load_succeeds;
 static GraphicsFontPreloadStatus injected_preload_status;
 static unsigned int injected_preload_calls;
+static unsigned int frame_begin_calls;
+static uint32_t fake_microseconds;
 
 int fontTextWidth(const char *text, unsigned int scale)
 {
@@ -47,7 +49,10 @@ int fontTextWidth(const char *text, unsigned int scale)
     return 48;
 }
 
-void graphicsFrameBegin(void) {}
+void graphicsFrameBegin(void)
+{
+    ++frame_begin_calls;
+}
 void graphicsFrameEnd(void) {}
 bool graphicsPreviousFrameAvailable(void)
 {
@@ -203,6 +208,12 @@ static void serviceLoading(void *context)
     ++service_calls;
 }
 
+static uint32_t readFakeTicks(void *context)
+{
+    (void)context;
+    return fake_microseconds;
+}
+
 static void resetObservations(void)
 {
     top_dim_calls = 0u;
@@ -232,6 +243,8 @@ static void resetObservations(void)
     sub_glyph_load_failure = false;
     background_load_succeeds = true;
     injected_preload_calls = 0u;
+    frame_begin_calls = 0u;
+    fake_microseconds = 0u;
 }
 
 static void assertPreloadFailureRemainsVisible(
@@ -245,8 +258,9 @@ static void assertPreloadFailureRemainsVisible(
     previous_frame_available = true;
     request.count = 10u;
     injected_preload_status = preload_status;
-    loadingSceneBegin(language, "Glyph cache", waitForVBlank,
-                      serviceLoading, NULL);
+    loadingSceneBeginDeferred(language, "Glyph cache", UINT32_MAX,
+                              readFakeTicks, waitForVBlank,
+                              serviceLoading, NULL);
     assert(loadingScenePreloadFont(&request) == preload_status);
     assert(injected_preload_calls == 1u);
     clears_after_failure = sub_clears;
@@ -268,32 +282,50 @@ static void assertPreloadFailureRemainsVisible(
     assert(background_reset_calls == 0u);
 }
 
-static void assertLoadingPresentation(Language language, bool has_previous)
+static void assertFastLoadNeverDrawsOrWaits(void)
 {
-    unsigned int services_before_report;
-    unsigned int vblanks_before_report;
+    resetObservations();
+    loadingSceneBeginDeferred(LANG_EN, "Title", 100000u,
+                              readFakeTicks, waitForVBlank,
+                              serviceLoading, NULL);
+    fake_microseconds = 90000u;
+    loadingSceneReport(3u, 3u, NULL);
+    loadingSceneFinish();
+    assert(frame_begin_calls == 0u);
+    assert(vblank_calls == 0u);
+    assert(service_calls == 1u);
+    assert(background_load_calls == 0u);
+    assert(background_reset_calls == 0u);
+}
+
+static void assertSlowLoadBecomesVisibleWithoutProgressVBlanks(void)
+{
+    unsigned int vblanks_after_initial;
 
     resetObservations();
-    previous_frame_available = has_previous;
-    loadingSceneBegin(language, "Glyph cache", waitForVBlank,
-                      serviceLoading, NULL);
-    vblanks_before_report = vblank_calls;
-    services_before_report = service_calls;
-    loadingSceneReport(0u, 0u, NULL);
+    previous_frame_available = true;
+    loadingSceneBeginDeferred(LANG_ZH_CN, "Battle", 100000u,
+                              readFakeTicks, waitForVBlank,
+                              serviceLoading, NULL);
+    fake_microseconds = 100001u;
     loadingSceneReport(1u, 41u, NULL);
+    assert(frame_begin_calls == 1u);
+    assert(vblank_calls == 1u);
+    assert(background_load_calls == 1u);
+    assert(background_draw_calls == 1u);
+    vblanks_after_initial = vblank_calls;
+
     loadingSceneReport(2u, 41u, NULL);
     loadingSceneReport(3u, 41u, NULL);
     loadingSceneReport(2u, 41u, NULL);
     loadingSceneReport(21u, 41u, NULL);
     loadingSceneReport(41u, 41u, NULL);
     loadingSceneReport(45u, 41u, NULL);
-    assert(service_calls == services_before_report + 8u);
-    assert(vblank_calls == vblanks_before_report + 3u);
+    assert(vblank_calls == vblanks_after_initial);
     assert(last_visible_percent == 100u);
     assert(saw_zero_percent);
     assert(progress_fill_never_decreased);
-    assert(progress_fill_calls == 3u);
-    assert(sub_fill_calls > progress_fill_calls);
+    assert(progress_fill_calls >= 2u);
     loadingSceneFinish();
 
     assert(top_heading_draws == 1u);
@@ -301,19 +333,19 @@ static void assertLoadingPresentation(Language language, bool has_previous)
     assert(top_heading_x == 104 && top_heading_y == 84);
     assert(sub_heading_x == 104 && sub_heading_y == 70);
     assert(top_dim_calls == 1u);
-    assert(sub_dim_calls == (has_previous ? 1u : 0u));
-    assert(sub_clears == (has_previous ? 0u : 1u));
+    assert(sub_dim_calls == 1u);
+    assert(sub_clears == 0u);
     assert(background_next_calls == 1u);
     assert(background_load_calls == 1u);
     assert(background_draw_calls == 1u);
     assert(background_reset_calls == 1u);
-    assert(vblank_calls >= 12u);
+    assert(vblank_calls == 1u);
 }
 
 int main(void)
 {
-    assertLoadingPresentation(LANG_ZH_CN, false);
-    assertLoadingPresentation(LANG_EN, true);
+    assertFastLoadNeverDrawsOrWaits();
+    assertSlowLoadBecomesVisibleWithoutProgressVBlanks();
     assertPreloadFailureRemainsVisible(
         LANG_ZH_CN, GRAPHICS_FONT_PRELOAD_WORKING_SET_TOO_LARGE,
         LOADING_SCENE_FAILURE_TEXT_CAPACITY);

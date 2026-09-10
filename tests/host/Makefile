@@ -13,7 +13,7 @@ endif
 
 MSVC_SETUP = $(if $(filter __PATH__,$(VCVARS)),,call "$(VCVARS)" >nul && )
 
-TESTS := test_transition_profile.exe test_ui_animation_draw.exe test_ui_animation.exe test_config.exe test_fighter_config.exe test_progression.exe test_progression_flow.exe test_progression_layout.exe test_buff_reward.exe test_save_codec.exe test_save_service.exe test_buff_select_scene.exe test_buff_select_scene_draw.exe test_choice_selector.exe test_choice_selector_view.exe test_cat_selection.exe test_cat_select_scene.exe test_cat_select_scene_draw.exe test_crisis_select_scene.exe test_crisis_select_scene_draw.exe test_prebattle_scene.exe test_prebattle_scene_draw.exe test_loading_scene.exe test_scene_font_manifest.exe test_localization.exe test_audio_service.exe test_music_stream.exe test_texture_ids.exe test_texture_cache.exe test_battle_background.exe test_font_layout.exe test_font_cache.exe test_font_catalog.exe test_scene_init.exe test_title_scene_draw.exe test_debug_scene.exe test_debug_scene_draw.exe test_battle.exe test_ai.exe test_ai_policy.exe test_ai_brain.exe test_touch_layout.exe test_battle_scene_policy.exe test_battle_animation.exe
+TESTS := test_transition_profile.exe test_font_profile.exe test_ui_animation_draw.exe test_ui_animation.exe test_config.exe test_fighter_config.exe test_progression.exe test_progression_flow.exe test_progression_layout.exe test_buff_reward.exe test_save_codec.exe test_save_service.exe test_buff_select_scene.exe test_buff_select_scene_draw.exe test_choice_selector.exe test_choice_selector_view.exe test_cat_selection.exe test_cat_select_scene.exe test_cat_select_scene_draw.exe test_crisis_select_scene.exe test_crisis_select_scene_draw.exe test_prebattle_scene.exe test_prebattle_scene_draw.exe test_loading_scene.exe test_scene_font_manifest.exe test_localization.exe test_audio_service.exe test_music_stream.exe test_texture_ids.exe test_texture_cache.exe test_battle_background.exe test_font_layout.exe test_font_cache.exe test_font_catalog.exe test_scene_init.exe test_title_scene_draw.exe test_debug_scene.exe test_debug_scene_draw.exe test_battle.exe test_ai.exe test_ai_policy.exe test_ai_brain.exe test_touch_layout.exe test_battle_scene_policy.exe test_battle_animation.exe
 empty :=
 space := $(empty) $(empty)
 comma := ,
@@ -25,6 +25,7 @@ all: host-test
 
 host-test: $(TESTS)
 	./test_transition_profile.exe
+	./test_font_profile.exe
 	./test_ui_animation_draw.exe
 	./test_ui_animation.exe
 	./test_config.exe
@@ -86,6 +87,9 @@ test_localization: test_localization.exe
 
 test_transition_profile.exe: test_transition_profile.c ../../include/transition_profile.h ../../source/diagnostics/transition_profile.c
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /DJIMIDOO_PROFILE_TRANSITIONS /I../../include test_transition_profile.c ../../source/diagnostics/transition_profile.c /Fe:$@'
+
+test_font_profile.exe: test_font_profile.c ../../include/font_profile.h ../../source/graphics/font_profile.c ../../include/generated/jimidou_font_profiles.h ../../include/font_cache.h
+	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /D_CRT_SECURE_NO_WARNINGS /DJIMIDOO_VERIFY_FONT_PAYLOADS /DFONT_PROFILE_TEST_FOPEN=fontProfileTestFopen /DFONT_PROFILE_TEST_FREAD=fontProfileTestFread /I../../include test_font_profile.c ../../source/graphics/font_profile.c /Fe:$@'
 
 test_config.exe: test_config.c ../../include/game_config.h
 	$$env:TEMP = (Get-Location).Path; $$env:TMP = $$env:TEMP; cmd.exe /c '$(MSVC_SETUP)cl.exe /nologo /std:c11 /W4 /WX /I../../include $< /Fe:$@'

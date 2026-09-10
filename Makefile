@@ -54,8 +54,17 @@ FONT_GLYPH_CATALOG_DATA	:= nitrofs/fonts/jimidou_glyph_catalog.data.bin
 FONT_GLYPH_FORMAT_HEADER	:= include/generated/jimidou_glyph_format.h
 FONT_BOOTSTRAP_IMAGE	:= nitrofs/fonts/jimidou_bootstrap_font.a5i3.bin
 FONT_BOOTSTRAP_HEADER	:= include/generated/jimidou_bootstrap_font.h
+FONT_PROFILE_HEADER	:= include/generated/jimidou_font_profiles.h
+FONT_GAME_ZH_CN_PROFILE	:= nitrofs/fonts/jimidou_game_zh_cn.profile.bin
+FONT_GAME_EN_PROFILE	:= nitrofs/fonts/jimidou_game_en.profile.bin
+FONT_DEBUG_ZH_CN_PROFILE	:= nitrofs/fonts/jimidou_debug_zh_cn.profile.bin
+FONT_DEBUG_EN_PROFILE	:= nitrofs/fonts/jimidou_debug_en.profile.bin
+FONT_PROFILE_ASSETS	:= $(FONT_GAME_ZH_CN_PROFILE) $(FONT_GAME_EN_PROFILE) \
+			   $(FONT_DEBUG_ZH_CN_PROFILE) $(FONT_DEBUG_EN_PROFILE)
 FONT_GLYPH_CATALOG_ASSETS	:= $(FONT_GLYPH_CATALOG_INDEX) $(FONT_GLYPH_CATALOG_DATA) $(FONT_BOOTSTRAP_IMAGE)
-FONT_GLYPH_GENERATED_ASSETS	:= $(FONT_GLYPH_CATALOG_ASSETS) $(FONT_GLYPH_FORMAT_HEADER) $(FONT_BOOTSTRAP_HEADER)
+FONT_GLYPH_GENERATED_ASSETS	:= $(FONT_GLYPH_CATALOG_ASSETS) $(FONT_PROFILE_ASSETS) \
+				   $(FONT_GLYPH_FORMAT_HEADER) $(FONT_BOOTSTRAP_HEADER) \
+				   $(FONT_PROFILE_HEADER)
 FONT_FILE_ARGUMENT	= --font "$(FONT_SOURCE)"
 
 # Defines passed to all files
@@ -101,7 +110,7 @@ NITROFS_CAT_PAYLOADS	:= $(sort $(wildcard $(NITROFSDIR)/cats/*.img.bin) \
 NITROFS_BACKGROUND_PAYLOADS := $(sort $(wildcard $(NITROFSDIR)/backgrounds/*.img.bin) \
 					$(wildcard $(NITROFSDIR)/backgrounds/*.pal.bin))
 NITROFS_BGM_PAYLOADS	:= $(sort $(wildcard $(NITROFSDIR)/audio/*.wav))
-NITROFS_FONT_PAYLOADS	:= $(FONT_GLYPH_CATALOG_ASSETS)
+NITROFS_FONT_PAYLOADS	:= $(FONT_GLYPH_CATALOG_ASSETS) $(FONT_PROFILE_ASSETS)
 NITROFS_PAYLOADS	:= $(sort $(NITROFS_CAT_PAYLOADS) \
 				   $(NITROFS_BACKGROUND_PAYLOADS) \
 				   $(NITROFS_BGM_PAYLOADS) \
@@ -227,7 +236,7 @@ assets: glyph-catalog-assets
 
 glyph-catalog-assets: $(FONT_GLYPH_GENERATED_ASSETS)
 
-$(ROM): $(FONT_GLYPH_CATALOG_ASSETS)
+$(ROM): $(FONT_GLYPH_CATALOG_ASSETS) $(FONT_PROFILE_ASSETS)
 
 ifneq ($(strip $(NITROFSDIR)),)
 $(ROM): $(NITROFS_PAYLOADS)
@@ -236,14 +245,18 @@ $(ROM): $(SOUNDBANK_BINARY)
 endif
 endif
 
-$(FONT_GLYPH_GENERATED_ASSETS) &: $(FONT_SOURCE_PREREQUISITE) tools/build_glyph_catalog.py
+$(FONT_GLYPH_GENERATED_ASSETS) &: $(FONT_SOURCE_PREREQUISITE) \
+	tools/build_glyph_catalog.py tools/font_profile_manifest.py \
+	source/localization/strings_zh_cn.c source/localization/strings_en.c
 	@echo "  GLYPH.CATALOG  $^"
 	$(V)$(PYTHON) tools/build_glyph_catalog.py $(FONT_FILE_ARGUMENT) \
 		--index $(FONT_GLYPH_CATALOG_INDEX) \
 		--data $(FONT_GLYPH_CATALOG_DATA) \
 		--format-header $(FONT_GLYPH_FORMAT_HEADER) \
 		--bootstrap-image $(FONT_BOOTSTRAP_IMAGE) \
-		--bootstrap-header $(FONT_BOOTSTRAP_HEADER)
+		--bootstrap-header $(FONT_BOOTSTRAP_HEADER) \
+		--profile-dir nitrofs/fonts \
+		--profile-header $(FONT_PROFILE_HEADER)
 
 host-test:
 	$(MAKE) -C tests/host

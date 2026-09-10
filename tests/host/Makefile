@@ -69,6 +69,7 @@ host-test: $(TESTS)
 	./test_battle_scene_policy.exe
 	./test_battle_animation.exe
 	& "$(PYTHON)" test_font_assets.py
+	& "$(PYTHON)" test_font_profile_assets.py
 	& "$(PYTHON)" test_font_runtime_assets.py
 	& "$(PYTHON)" test_glyph_catalog.py
 	& "$(PYTHON)" test_asset_manifest.py

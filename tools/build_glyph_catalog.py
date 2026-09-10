@@ -9,6 +9,7 @@ the ROM loader can use the same packed layout on every host.
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import os
 from pathlib import Path
 import struct
@@ -18,6 +19,8 @@ import zlib
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFont
 
+from font_profile_manifest import collect_profile_codepoints
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_FONT = ROOT / "assets_src" / "fonts" / "FZG_CN.ttf"
@@ -26,6 +29,8 @@ DEFAULT_DATA = ROOT / "nitrofs" / "fonts" / "jimidou_glyph_catalog.data.bin"
 DEFAULT_FORMAT_HEADER = ROOT / "include" / "generated" / "jimidou_glyph_format.h"
 DEFAULT_BOOTSTRAP_IMAGE = ROOT / "nitrofs" / "fonts" / "jimidou_bootstrap_font.a5i3.bin"
 DEFAULT_BOOTSTRAP_HEADER = ROOT / "include" / "generated" / "jimidou_bootstrap_font.h"
+DEFAULT_PROFILE_DIR = ROOT / "nitrofs" / "fonts"
+DEFAULT_PROFILE_HEADER = ROOT / "include" / "generated" / "jimidou_font_profiles.h"
 
 JIMIDOO_GLYPH_MAGIC = b"JGI2"
 JIMIDOO_GLYPH_DATA_MAGIC = b"JGD2"
@@ -48,6 +53,15 @@ JIMIDOO_BOOTSTRAP_VERSION = 1
 BOOTSTRAP_PALETTE_INDEX = 7
 BOOTSTRAP_HEADER_FORMAT = "<4sHHIHHHHII"
 BOOTSTRAP_HEADER = struct.Struct(BOOTSTRAP_HEADER_FORMAT)
+PROFILE_HEADER = struct.Struct("<4sHHHHHHIIII")
+# The described fields total 14 bytes; two zero padding bytes keep each record
+# on the specified fixed 16-byte stride without native alignment.
+PROFILE_RECORD = struct.Struct("<IHHBBbbbB2x")
+PROFILE_MAGIC = b"JFP1"
+PROFILE_VERSION = 1
+PROFILE_WIDTH = 1024
+PROFILE_HEIGHT = 128
+PROFILE_PADDING = 1
 BOOTSTRAP_LOADING_TEXT = (
     "加载中...Loading..."
     "TitlePre-battleRewardsCat selectorCrisis selectorBattleDebug"
@@ -63,6 +77,21 @@ assert RECORD.size == 18, "catalog record layout must be exactly 18 bytes"
 assert INDEX_HEADER.size == 32, "catalog index header layout must be fixed"
 assert DATA_HEADER.size == 24, "catalog data header layout must be fixed"
 assert BOOTSTRAP_HEADER.size == 28, "bootstrap header layout must be fixed"
+assert PROFILE_HEADER.size == 32, "profile header layout must be fixed"
+assert PROFILE_RECORD.size == 16, "profile record layout must be fixed"
+
+
+@dataclass(frozen=True)
+class ProfileDescriptor:
+    name: str
+    path: Path
+    glyph_count: int
+    used_height: int
+    image_bytes: int
+
+
+class ProfileCapacityError(ValueError):
+    """Raised when a named runtime profile cannot fit its fixed atlas."""
 
 
 _NON_DISPLAYABLE_CATEGORIES = frozenset(("Cc", "Cf", "Cs", "Zl", "Zp"))
@@ -189,6 +218,173 @@ def _a5i3(alpha: int) -> int:
     if alpha == 0:
         return 0
     return (max(1, (alpha * 31 + 127) // 255) << 3) | BOOTSTRAP_PALETTE_INDEX
+
+
+def _profile_asset(font: ImageFont.FreeTypeFont, name: str,
+                   codepoints: tuple[int, ...]) -> tuple[bytes, int]:
+    image = bytearray(PROFILE_WIDTH * PROFILE_HEIGHT)
+    records: list[bytes] = []
+    cursor_x = 0
+    cursor_y = 0
+    shelf_height = 0
+    for codepoint in codepoints:
+        packed, width, height, advance, bearing_x, bearing_y, flags = \
+            _glyph_raster(font, codepoint)
+        x = 0
+        y = 0
+        if width and height:
+            outer_width = width + PROFILE_PADDING * 2
+            outer_height = height + PROFILE_PADDING * 2
+            if outer_width > PROFILE_WIDTH or outer_height > PROFILE_HEIGHT:
+                raise ProfileCapacityError(
+                    f"font profile {name} cannot fit U+{codepoint:04X}"
+                )
+            if cursor_x + outer_width > PROFILE_WIDTH:
+                cursor_x = 0
+                cursor_y += shelf_height
+                shelf_height = 0
+            if cursor_y + outer_height > PROFILE_HEIGHT:
+                raise ProfileCapacityError(
+                    f"font profile {name} cannot fit U+{codepoint:04X}"
+                )
+            x = cursor_x + PROFILE_PADDING
+            y = cursor_y + PROFILE_PADDING
+            for pixel_index in range(width * height):
+                source = packed[pixel_index // 2]
+                alpha4 = (source >> (4 if pixel_index % 2 == 0 else 0)) & 15
+                if alpha4:
+                    alpha5 = (alpha4 * 31 + 7) // 15
+                    row = pixel_index // width
+                    column = pixel_index % width
+                    image[(y + row) * PROFILE_WIDTH + x + column] = \
+                        (alpha5 << 3) | BOOTSTRAP_PALETTE_INDEX
+            cursor_x += outer_width
+            shelf_height = max(shelf_height, outer_height)
+        records.append(PROFILE_RECORD.pack(
+            codepoint, x, y, width, height, advance, bearing_x, bearing_y,
+            flags,
+        ))
+    used_height = cursor_y + shelf_height
+    payload = b"".join(records) + bytes(image)
+    header = PROFILE_HEADER.pack(
+        PROFILE_MAGIC, PROFILE_VERSION, PROFILE_HEADER.size,
+        PROFILE_RECORD.size, PROFILE_WIDTH, PROFILE_HEIGHT, 0,
+        len(records), len(records) * PROFILE_RECORD.size, len(image),
+        zlib.crc32(payload),
+    )
+    return header + payload, used_height
+
+
+def _write_profile(font: ImageFont.FreeTypeFont, name: str,
+                   codepoints: tuple[int, ...],
+                   output_dir: Path) -> ProfileDescriptor:
+    contents, used_height = _profile_asset(font, name, codepoints)
+    path = output_dir / f"jimidou_{name}.profile.bin"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(contents)
+    return ProfileDescriptor(name, path, len(codepoints), used_height,
+                             PROFILE_WIDTH * PROFILE_HEIGHT)
+
+
+def _write_profile_header(profiles: list[ProfileDescriptor],
+                          header_path: Path,
+                          mappings: dict[str, str]) -> None:
+    enum_names = {
+        profile.name: "FONT_PROFILE_" + profile.name.upper()
+        for profile in profiles
+    }
+    lines = [
+        "#ifndef JIMIDOU_FONT_PROFILES_H",
+        "#define JIMIDOU_FONT_PROFILES_H",
+        "",
+        "#include <stdint.h>",
+        "",
+        f"#define JIMIDOO_FONT_PROFILE_MAGIC UINT32_C(0x{int.from_bytes(PROFILE_MAGIC, 'little'):08X})",
+        f"#define JIMIDOO_FONT_PROFILE_VERSION {PROFILE_VERSION}",
+        f"#define JIMIDOO_FONT_PROFILE_HEADER_SIZE {PROFILE_HEADER.size}",
+        f"#define JIMIDOO_FONT_PROFILE_RECORD_SIZE {PROFILE_RECORD.size}",
+        "",
+        "typedef enum FontProfileId {",
+    ]
+    lines.extend(f"    {enum_names[profile.name]}," for profile in profiles)
+    lines.extend([
+        "    FONT_PROFILE_COUNT,",
+        "    FONT_PROFILE_INVALID = FONT_PROFILE_COUNT",
+        "} FontProfileId;",
+        "",
+        "typedef struct JimiDooFontProfileDescriptor {",
+        "    const char *path;",
+        "    uint16_t atlas_width;",
+        "    uint16_t atlas_height;",
+        "    uint16_t glyph_count;",
+        "} JimiDooFontProfileDescriptor;",
+        "",
+        "static const JimiDooFontProfileDescriptor",
+        "jimidou_font_profiles[FONT_PROFILE_COUNT] = {",
+    ])
+    lines.extend(
+        f'    [{enum_names[profile.name]}] = {{ "nitro:/fonts/{profile.path.name}", '
+        f"{PROFILE_WIDTH}, {PROFILE_HEIGHT}, {profile.glyph_count} }},"
+        for profile in profiles
+    )
+    lines.extend(["};", ""])
+    for mapping_name in (
+        "UI_ZH_CN", "BATTLE_ZH_CN", "UI_EN", "BATTLE_EN",
+        "DEBUG_ZH_CN", "DEBUG_EN",
+    ):
+        lines.append(
+            f"#define JIMIDOO_FONT_PROFILE_{mapping_name} "
+            f"{enum_names[mappings[mapping_name]]}"
+        )
+    lines.extend(["", "#endif", ""])
+    header_path.parent.mkdir(parents=True, exist_ok=True)
+    header_path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+
+
+def build_font_profiles(font_path: Path, output_dir: Path,
+                        header_path: Path,
+                        pixel_size: int = 24) -> list[ProfileDescriptor]:
+    """Build fixed runtime atlases, splitting formal UI/battle if required."""
+    if pixel_size <= 0:
+        raise ValueError("pixel size must be positive")
+    font = ImageFont.truetype(str(font_path), pixel_size)
+    profiles: list[ProfileDescriptor] = []
+    mappings: dict[str, str] = {}
+    for language, suffix in (("zh_cn", "ZH_CN"), ("en", "EN")):
+        game_name = f"game_{language}"
+        try:
+            profile = _write_profile(
+                font, game_name,
+                collect_profile_codepoints(language, "game"), output_dir,
+            )
+        except ProfileCapacityError:
+            ui_name = f"ui_{language}"
+            battle_name = f"battle_{language}"
+            profiles.extend((
+                _write_profile(
+                    font, ui_name,
+                    collect_profile_codepoints(language, "ui"), output_dir,
+                ),
+                _write_profile(
+                    font, battle_name,
+                    collect_profile_codepoints(language, "battle"), output_dir,
+                ),
+            ))
+            mappings[f"UI_{suffix}"] = ui_name
+            mappings[f"BATTLE_{suffix}"] = battle_name
+        else:
+            profiles.append(profile)
+            mappings[f"UI_{suffix}"] = game_name
+            mappings[f"BATTLE_{suffix}"] = game_name
+    for language, suffix in (("zh_cn", "ZH_CN"), ("en", "EN")):
+        debug_name = f"debug_{language}"
+        profiles.append(_write_profile(
+            font, debug_name,
+            collect_profile_codepoints(language, "debug"), output_dir,
+        ))
+        mappings[f"DEBUG_{suffix}"] = debug_name
+    _write_profile_header(profiles, header_path, mappings)
+    return profiles
 
 
 def build_bootstrap(font_path: Path, image_path: Path, header_path: Path, pixel_size: int = 24) -> None:
@@ -354,6 +550,8 @@ def main() -> None:
     parser.add_argument("--format-header", type=Path, default=DEFAULT_FORMAT_HEADER)
     parser.add_argument("--bootstrap-image", type=Path, default=DEFAULT_BOOTSTRAP_IMAGE)
     parser.add_argument("--bootstrap-header", type=Path, default=DEFAULT_BOOTSTRAP_HEADER)
+    parser.add_argument("--profile-dir", type=Path, default=DEFAULT_PROFILE_DIR)
+    parser.add_argument("--profile-header", type=Path, default=DEFAULT_PROFILE_HEADER)
     parser.add_argument("--pixel-size", type=int, default=24)
     arguments = parser.parse_args()
     if not arguments.font.is_file():
@@ -361,6 +559,8 @@ def main() -> None:
     build_catalog(arguments.font, arguments.index, arguments.data, arguments.pixel_size)
     build_bootstrap(arguments.font, arguments.bootstrap_image, arguments.bootstrap_header, arguments.pixel_size)
     write_format_header(arguments.format_header)
+    build_font_profiles(arguments.font, arguments.profile_dir,
+                        arguments.profile_header, arguments.pixel_size)
 
 
 if __name__ == "__main__":
